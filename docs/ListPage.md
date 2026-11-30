@@ -4,36 +4,37 @@
 
 ## 開き方
 
-```
-python test/mock_api/list_mock.py
-```
+`templates/list.html` をダブルクリックして開きます。サーバーはいりません。
 
-`http://localhost:5002/` を開きます。データは API から受け取るので、HTML を直接開いても動きません。
+- 科目データは `templates/src/course.js` から読みます。
+- 履修計画はブラウザの中（`localStorage`）に保存します。同じパソコン・同じブラウザでだけ残ります。
+- PDF読込は、初めて使うときに pdf.js をネットから読み込みます（ネット接続が必要）。
 
 ## ファイル
 
 | ファイル | 役割 |
 |---|---|
-| `templates/list.html` | 画面の骨組み |
+| `templates/list.html` | 画面の骨組み。JS は書いた順に読み込む |
 | `templates/list.css` | 見た目 |
-| `templates/src/list.js` | 表示と操作（ES モジュール） |
-| `templates/src/list-rules.js` | 判定の計算（画面に触らない関数だけ） |
-| `templates/src/list-api.js` | サーバーとのやり取り（URL と fetch はここだけ） |
-| `templates/src/pdf-import.js` | 成績通知書・履修登録の PDF の読み取り |
-| `test/mock_api/list_mock.py` | モックのサーバー（画面の配信と API） |
-| `test/mock_data/course.json` | 科目データ |
+| `templates/src/course.js` | 科目データ（`window.COURSE_DATA`） |
+| `templates/src/list-rules.js` | 判定の計算（`ListRules`。画面に触らない関数だけ） |
+| `templates/src/list-api.js` | データの出入り（`ListApi`） |
+| `templates/src/list.js` | 表示と操作 |
+| `templates/src/pdf-import.js` | 成績通知書・履修登録の PDF の読み取り（`PdfImport`） |
 
-## API
+## バックエンドに移るとき
 
-| API | 内容 |
-|---|---|
-| `GET /api/courses` | 科目データ `{ timetableYear, rules, courses }`（`test/mock_data/course.json`） |
-| `GET /api/plan` | 保存してある履修計画 `{ term, entrance, courseType, plan }` |
-| `PUT /api/plan` | 履修計画を丸ごと保存して、同じものを返す。形がおかしければ `400 { error, details }` |
+`list-api.js` の 3 つを、下の API を呼ぶ形（`fetch`）に置き換えます。`list.js` は直しません。
 
-詳しい約束は `list_mock.py` の先頭にあります。本物のサーバーも同じ形で作れば、HTML・JS は変えずに使えます。
+| ListApi | API | 内容 |
+|---|---|---|
+| `getCourses()` | `GET /api/courses` | 科目データ `{ timetableYear, rules, courses }`（`course.js` の中身と同じ形） |
+| `getPlan()` | `GET /api/plan` | 保存してある履修計画 `{ term, entrance, courseType, plan }`。なければ `plan` が空 |
+| `savePlan(state)` | `PUT /api/plan` | 履修計画を丸ごと保存して、同じものを返す。形がおかしければ `400 { error, details }` |
 
-履修計画の `plan` は、科目 ID ごとの履修した回の一覧です。`score` が `null` の回は「予定」です。
+値の範囲：`term` は `1前`〜`4後`、`entrance` は 2023〜2026、`courseType` は `advanced`（先進）か `general`（総合）、`score` は 0〜100 の整数か `null`（予定）。
+
+`plan` は、科目 ID ごとの履修した回の一覧です。
 
 ```js
 plan: {
@@ -45,15 +46,15 @@ plan: {
 ## 判定の決まり
 
 - 60 点以上で修得。再履修した科目は最高点で判定し、予定は 60 点として数える
-- 必要単位数・進級などの条件・数えない科目は、`course.json` の `rules` から読む（JS には書かない）
+- 必要単位数・進級などの条件・数えない科目は、科目データの `rules` から読む（JS には書かない）
 - 計算は卒業判定 Excel と学生便覧に合わせている
 
 ## 直すとき
 
 | やりたいこと | 直す場所 |
 |---|---|
-| 必要単位数・進級などの条件を変える | `test/mock_data/course.json` の `rules` |
-| 科目を足す・直す | `test/mock_data/course.json` の `courses` |
+| 必要単位数・進級などの条件を変える | `course.js` の `rules` |
+| 科目を足す・直す | `course.js` の `courses` |
 | 判定の式を変える | `list-rules.js` |
-| サーバーの URL や送り方を変える | `list-api.js` |
+| データの保存先を変える | `list-api.js` |
 | 表示や操作を変える | `list.js`・`list.css` |

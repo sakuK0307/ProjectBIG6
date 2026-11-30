@@ -1,4 +1,5 @@
-{
+// 科目データ（科目・開講クラス・判定の決まりごと）。ダブルクリックでも読めるように JSON を JS の変数に入れている。
+window.COURSE_DATA = {
  "timetableYear": 2026,
  "rules": {
   "requirements": {
@@ -9413,4 +9414,4 @@
    "courseType": "both"
   }
  ]
-}
+};
