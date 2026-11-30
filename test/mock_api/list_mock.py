@@ -3,15 +3,15 @@
 使い方（リポジトリ直下で）:
     python test/mock_api/list_mock.py   → http://localhost:5002/（5001 は test/mini_list が使う）
 
-画面（templates/list.html・css・js）をそのまま配信し、/api/... に決まったデータを返す。
+画面（templates/list.html・list.css・src/）をそのまま配信し、/api/... に決まったデータを返す。
 本物のサーバーも下の「API の約束」と同じ URL・同じ形で作れば、HTML・JS は変えなくてよい。
 
-API の約束（画面側は templates/js/list-api.js から呼ぶ）:
-    GET /api/courses  → { timetableYear, rules, courses }   科目データ（scripts/data/course.json から meta を外したもの）
+API の約束（画面側は templates/src/list-api.js から呼ぶ）:
+    GET /api/courses  → { timetableYear, rules, courses }   科目データ（test/mock_data/course.json）
                          timetableYear：時間割表の年度（開講クラス・シラバスのリンクがいつのものか。入学年度とは別）
                          rules：判定の決まりごと
                            requirements：必要単位数 { advanced: { PC: [9 個], … }, general: { … } }（先進・総合コース）
-                           notCounted・judgments：数えない科目・進級などの条件（scripts/data/rules.json）
+                           notCounted・judgments：数えない科目・進級などの条件
                          courses の各科目の courseType："both"・"advanced"（先進だけ）・"general"（総合だけ）
     GET /api/plan     → { term, entrance, courseType, plan }   保存してある履修計画（なければ plan が空）
     PUT /api/plan     ← { term, entrance, courseType, plan }   履修計画を丸ごと保存して、同じものを返す
@@ -29,9 +29,9 @@ from flask import Flask, jsonify, request, send_from_directory
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-FRONT = ROOT / "templates"                      # 画面のファイル（Jinja は使わないので、そのまま配信する）
+FRONT = ROOT / "templates"
 
-# templates/ の中身を URL のいちばん上から配信する（/css/list.css、/js/list.js など）
+# templates/ をそのまま配信する（Jinja は使わない）
 app = Flask(__name__, static_folder=FRONT, static_url_path="")
 
 TERMS = ["1前", "1後", "2前", "2後", "3前", "3後", "4前", "4後"]
@@ -39,9 +39,7 @@ ENTRANCE_YEARS = [2023, 2024, 2025, 2026]
 COURSE_TYPES = ["advanced", "general"]
 
 # ---- データ ----
-# 科目データは scripts が作った course.json を使う（meta は何から作ったかの記録なので外す）
-catalog = json.loads((ROOT / "scripts" / "data" / "course.json").read_text(encoding="utf-8"))
-catalog.pop("meta", None)
+catalog = json.loads((ROOT / "test" / "mock_data" / "course.json").read_text(encoding="utf-8"))
 
 # 履修計画（メモリに置くだけ）
 plan_state = {"term": "3前", "entrance": 2025, "courseType": "advanced", "plan": {}}

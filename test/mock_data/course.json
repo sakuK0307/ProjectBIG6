@@ -1,7 +1,4 @@
 {
- "meta": {
-  "source": ["scripts/data/excel_2025.json", "scripts/data/timetable_2026.json", "scripts/data/rules.json"]
- },
  "timetableYear": 2026,
  "rules": {
   "requirements": {
