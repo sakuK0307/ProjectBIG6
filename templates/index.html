@@ -5,9 +5,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ProjectBIG6 | 履修下書き</title>
-  <link rel="stylesheet" href="./style.css">
-  <script src="./src/main.js" defer></script>
-  <script src="./src/graduation-requirements.js" type="module"></script>
+  
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='style.css') }}">
+
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='header.css') }}">
+
+<script src="{{ url_for('static', filename='src/main.js') }}" defer></script>
+
+<script src="{{ url_for('static', filename='src/graduation-requirements.js') }}"
+        type="module"></script>
+
 </head>
 
 <body>

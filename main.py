@@ -1,6 +1,23 @@
-from flask import Flask, request;
+from flask import Flask, request, render_template
 
 app=Flask(__name__)
+
+# HOME画面
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+
+# LIST画面
+@app.route("/list")
+def list_page():
+    return render_template("list.html")
+
+
+# CHECK画面
+@app.route("/check")
+def check_page():
+    return render_template("check.html")
 
 @app.route("/hello")
 def get_hello():
