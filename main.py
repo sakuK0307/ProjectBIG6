@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request, send_from_directory
 from sqlalchemy.dialects.sqlite import insert
 
 from back.db import db, init_db
@@ -14,6 +14,21 @@ init_db(app)
 LOCAL_PLAN_ID = 1
 TERMS = ("1前", "1後", "2前", "2後", "3前", "3後", "4前", "4後")
 COURSE_TYPES = tuple(course.value for course in CourseType)
+
+
+@app.get("/list.html")
+def list_page():
+    return render_template("list.html")
+
+
+@app.get("/css/<path:filename>")
+def page_css(filename):
+    return send_from_directory("templates/css", filename)
+
+
+@app.get("/js/<path:filename>")
+def page_js(filename):
+    return send_from_directory("templates/js", filename)
 
 
 @app.route("/hello")
