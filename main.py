@@ -1,4 +1,7 @@
-from flask import Flask, request;
+import json
+from pathlib import Path
+
+from flask import Flask, jsonify, request
 
 app=Flask(__name__)
 
@@ -9,51 +12,15 @@ def get_hello():
 
 @app.route("/api/courses", methods=["GET"])
 def get_courses():
-    """"""
-    return """
-{
-  "timetableYear": 2026,
-  "rules": {
-    "requirements": {
-      "advanced": {
-        "PC": [10, 20, 8, 12, 21, 14, 9, 15, 104],
-        "DE": [],
-        "HM": [],
-        "NS": []
-      },
-      "general": {
-        "PC": [10, 20, 8, 12, 10, 16, 9, 20, 104],
-        "DE": [],
-        "HM": [],
-        "NS": []
-      }
-    },
-    "notCounted": [],
-    "judgments": {}
-  },
-  "courses": [
-    {
-      "id": "r6",
-      "name": "英語コミュニケーションⅠ",
-      "dept": "総合基礎部門",
-      "group": "",
-      "kind": "選必",
-      "credits": 1,
-      "terms": ["1前"],
-      "prog": {
-        "PC": "",
-        "DE": "",
-        "HM": "",
-        "NS": ""
-      },
-      "req": ["総選", "総計"],
-      "hidden": false,
-      "courseType": "both",
-      "dsai": false,
-      "offers": []
-    }
-  ]
-}""", 500
+    catalog_path = Path(__file__).resolve().parent / "scripts" / "data" / "course.json"
+    with catalog_path.open(encoding="utf-8") as source:
+        catalog = json.load(source)
+
+    return jsonify(
+        timetableYear=catalog["timetableYear"],
+        rules=catalog["rules"],
+        courses=catalog["courses"],
+    )
 
 
 @app.route("/api/plan", methods=["GET"])
