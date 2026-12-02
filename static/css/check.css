@@ -1,0 +1,114 @@
+/* 卒業判定ページ（templates/check.html）だけの見た目。
+   白い箱と札は、履修下書きの卒業要件カード（static/style.css の .requirements-card・.status-badge）をそのまま使う。
+   色も同じ：足りている＝緑（#279c75・#d6efe3・#183f31）、足りない＝黄（#d58a30・#ffebc6・#713c0e） */
+
+/* ---- ページの幅（ほかのページより少し狭くして、目で追いやすくする） ---- */
+.container.check-page { max-width: 1080px; }
+.check-page > header { margin-bottom: 16px; }
+
+/* ---- 大事な数字 3 つ ---- */
+.check-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+.check-stat {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  padding: 10px 20px; background: #fff; border-radius: 4px; box-shadow: 0 4px 24px #0000000d;
+}
+.check-stat span { width: 100%; color: #64748b; font-size: 13px; font-weight: 600; }
+.check-stat strong { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.check-stat small { color: #64748b; font-size: 14px; }
+
+/* ---- 見出し ---- */
+.check-section { margin-top: 28px; }
+.check-section h2 { margin: 0 0 8px; font-size: 18px; }
+.check-lead { margin: -4px 0 12px; color: #64748b; font-size: 14px; }
+.check-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.check-card-head h3 { margin: 0; font-size: 16px; }
+.check-card-head h3 small { margin-left: 8px; font-size: 13px; font-weight: normal; color: #64748b; }
+.check-note { margin: 6px 0 0; color: #64748b; font-size: 12px; }
+
+/* ---- 棒グラフ付きの 1 行（卒業要件カードの棒と同じ色） ---- */
+.check-bar { padding: 4px 0; }
+.check-bar-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; font-size: 14px; }
+.check-bar-head span { font-weight: 600; white-space: nowrap; }
+.check-bar-head b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.check-bar.is-ok .check-bar-head b { color: #183f31; }
+.check-bar.is-short .check-bar-head b { color: #713c0e; }
+.check-bar small { display: block; margin-top: 2px; color: #713c0e; font-size: 12px; }
+
+.check-page progress {
+  display: block; width: 100%; height: 6px; margin-top: 4px;
+  appearance: none; -webkit-appearance: none; border: none; border-radius: 4px; overflow: hidden;
+  background: #e2e8f0;
+}
+.check-page progress::-webkit-progress-bar { background: #e2e8f0; border-radius: 4px; }
+.check-page progress::-webkit-progress-value { background: #279c75; border-radius: 4px; }
+.check-page progress::-moz-progress-bar { background: #279c75; border-radius: 4px; }
+.check-page .is-short progress::-webkit-progress-value { background: #d58a30; }
+.check-page .is-short progress::-moz-progress-bar { background: #d58a30; }
+
+/* ---- 進級・卒業の判定（5 枚を横に並べる） ---- */
+.check-judges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+.check-judge { padding: 14px 16px; }
+
+/* ---- プログラムを選ぶボタン（4 つ） ---- */
+.check-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.check-tab {
+  display: grid; gap: 4px; padding: 10px 14px; text-align: left;
+  font: inherit; color: #263248; cursor: pointer;
+  background: #fff; border: 2px solid transparent; border-radius: 4px; box-shadow: 0 4px 24px #0000000d;
+}
+.check-tab:hover { border-color: #afc4df; }
+.check-tab.is-selected { border-color: #3b82f6; background: #edf4ff; }
+.check-tab:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.check-tab-name { font-size: 12px; color: #64748b; }
+.check-tab-name b { display: block; font-size: 17px; color: #263248; }
+.check-tab .status-badge { justify-self: start; }
+.check-tab progress { margin-top: 2px; }
+.check-tab small { color: #64748b; font-size: 12px; }
+
+/* ---- 選んだプログラムの 9 項目（見出しごとに 2 列で並べる） ---- */
+.check-detail { padding: 16px 20px; }
+.check-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 24px;
+}
+.check-group h4 { margin: 4px 0 0; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0; color: #64748b; font-size: 13px; }
+.check-judge .check-card-head { flex-direction: column; gap: 4px; }
+
+/* 段が 2 つに折れないように、列の数を決めておく（判定 5・プログラム 4・見出し 4）。スマホの幅だけ折り返す */
+.check-judges { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.check-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.check-groups { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 800px) {
+  .check-judges, .check-tabs, .check-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---- 成績（表 2 つを縦に、グラフ 4 つを 2×2 で） ---- */
+.check-table { padding: 12px 16px; margin-bottom: 12px; }
+.check-table h3 { margin: 0 0 6px; font-size: 15px; }
+.check-scroll { overflow-x: auto; }
+.check-table table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.check-table th, .check-table td { padding: 4px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; white-space: nowrap; }
+.check-table thead th { background: #dce4ef; text-align: center; }
+.check-table tbody th { text-align: left; color: #64748b; font-weight: 600; }
+.check-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.check-chart { margin: 0; padding: 12px 16px; }
+.check-chart figcaption { display: flex; justify-content: space-between; font-weight: 600; font-size: 14px; }
+.check-legend { display: flex; gap: 10px; font-size: 12px; font-weight: normal; color: #64748b; }
+.check-legend i { display: inline-block; width: 10px; height: 3px; margin-right: 4px; vertical-align: middle; }
+.check-chart svg { display: block; width: 100%; height: auto; font-size: 9px; fill: #64748b; }
+.check-empty { padding: 16px 20px; color: #64748b; }
+@media (max-width: 800px) { .check-charts { grid-template-columns: 1fr; } }
