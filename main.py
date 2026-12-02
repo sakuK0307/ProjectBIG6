@@ -20,13 +20,14 @@ COURSE_TYPES = tuple(course.value for course in CourseType)
 
 @app.get("/css/<path:filename>")
 def page_css(filename):
-    return send_from_directory("templates/css", filename)
+    css_dir = Path(__file__).resolve().parent / "templates" / "css"
+    return send_from_directory(css_dir, filename)
 
 
 @app.get("/js/<path:filename>")
 def page_js(filename):
-    return send_from_directory("templates/js", filename)
-
+    js_dir = Path(__file__).resolve().parent / "templates" / "js"
+    return send_from_directory(js_dir, filename)
 
 # HOME画面
 @app.route("/")
