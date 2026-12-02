@@ -16,9 +16,6 @@ TERMS = ("1前", "1後", "2前", "2後", "3前", "3後", "4前", "4後")
 COURSE_TYPES = tuple(course.value for course in CourseType)
 
 
-@app.get("/list.html")
-def list_page():
-    return render_template("list.html")
 
 
 @app.get("/css/<path:filename>")
@@ -40,6 +37,10 @@ def home():
 # LIST画面
 @app.route("/list")
 def list_page():
+    return render_template("list.html")
+
+@app.get("/list.html")
+def list_page_a():
     return render_template("list.html")
 
 
