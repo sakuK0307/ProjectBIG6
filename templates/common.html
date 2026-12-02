@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- ひな形：新しいページは、これをコピーして ページ名.html として作る。このファイル自体はどのページからも使わない。
+     「共通ここから〜ここまで」の部分は全ページ同じにする（直したら、コピーした全ページも同じように直す）。
+     ページだけのもの（ボタン・選択欄など）は、上部バーではなく <main> の中に置く。 -->
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ProjectBIG6 | ページ名</title>
+  <!-- アイコン（Material Symbols。Apache License 2.0） -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&icon_names=right_panel_open&display=block">
+  <link rel="stylesheet" href="css/common.css">
+  <!-- ページだけの CSS をここに足す（css/ページ名.css） -->
+  <script src="data/course.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/utils.js" defer></script>
+  <script src="js/store.js" defer></script>
+  <script src="js/header.js" defer></script>
+  <script src="js/sidebar.js" defer></script>
+  <script src="js/pdf-import.js" defer></script>
+  <!-- ページだけの JS をここに足す。js/common.js をコピーして js/ページ名.js として作り、<script src="js/ページ名.js" defer></script> と書く -->
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- ==== 共通ここから：上部バー・卒業判定サイドバー・知らせ・PDF の取り込みの窓 ==== -->
+    <header class="topbar">
+      <nav class="page-nav">
+        <a class="page-link" href="list.html">履修リスト</a>
+        <a class="page-link" href="sample.html">サンプル</a>
+      </nav>
+      <div class="topbar-actions">
+        <button class="pill" id="pdfImportBtn" title="成績通知書・履修登録科目確認通知書の PDF を読み取る">PDF読込</button>
+        <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden>
+        <select class="grade-select" id="entranceYear" aria-label="入学年度"></select>
+        <select class="grade-select" id="courseType" aria-label="コース"></select>
+        <button class="sidebar-toggle" id="sidebarToggle" aria-controls="sidebar" aria-expanded="false" title="卒業判定を表示">
+          <span class="material-symbols-outlined" aria-hidden="true">right_panel_open</span>
+        </button>
+      </div>
+    </header>
+
+    <aside class="sidebar" id="sidebar" hidden aria-label="卒業判定">
+      <div class="sidebar-head">
+        <h2>卒業判定 <small id="sidebarCourse"></small></h2>
+        <button class="sidebar-close" id="sidebarClose" aria-label="閉じる">×</button>
+      </div>
+      <label class="sidebar-term">履修予定を含める範囲 <select class="grade-select" id="sidebarTerm"></select> まで</label>
+      <p class="sidebar-total" id="sidebarTotal"></p>
+      <div class="gpa-box" id="gpaBox"></div>
+      <table class="year-table" id="yearTable"></table>
+      <div id="progList"></div>
+      <h3 class="judge-head">進級・卒業の判定</h3>
+      <ul class="judge-list" id="judgeList"></ul>
+      <p class="sidebar-note">※ 60点以上の科目と、選んだ学期までの予定（点数未入力）を数えます。59点以下は数えません</p>
+    </aside>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+    <dialog class="import-dialog" id="importDialog" aria-labelledby="importTitle">
+      <form method="dialog" class="import-body" id="importBody"></form>
+    </dialog>
+    <!-- ==== 共通ここまで ==== -->
+
+    <main class="pane">
+      <!-- ページの中身 -->
+    </main>
+  </div>
+</body>
+</html>

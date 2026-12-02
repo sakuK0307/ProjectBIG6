@@ -1,7 +1,10 @@
-// 名城大学の「試験成績一覧表」「履修登録科目確認通知書」の PDF を読み取る（window.PdfImport）。
-// PDF はブラウザの中だけで読み、どこにも送らない。pdf.js は初めて使うときに CDN から読み込む。
+// 名城大学の「試験成績一覧表」「履修登録科目確認通知書」の PDF を読み取る（PdfImport）。
+// PDF はブラウザの中だけで読み、どこにも送らない。上部バーの「PDF読込」から、確かめてから取り込む画面も出す。pdf.js は初めて使うときに CDN から読み込む。
 
-window.PdfImport = (() => {
+const PdfImport = (() => {
+  const { $, esc, TERM_LABEL, COURSE_TYPES, ENTRANCE_YEARS, sortAttempts, showToast } = Utils;
+
+  // ==== PDF を読み取る（画面には触らない） ====
   const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/";
   const PDFJS_URL = PDFJS_BASE + "build/pdf.min.js";
   const WORKER_URL = PDFJS_BASE + "build/pdf.worker.min.js";
@@ -36,7 +39,6 @@ window.PdfImport = (() => {
     const lib = await loadPdfjs();
     const doc = await lib.getDocument({
       data: await file.arrayBuffer(),
-
       cMapUrl: CMAP_URL,
       cMapPacked: true,
       standardFontDataUrl: FONT_URL,
@@ -232,5 +234,132 @@ window.PdfImport = (() => {
     return parseText(text, opts);
   }
 
-  return { read, parseText, normName };
+  // ==== 読み取り結果を確かめてから取り込む画面（<dialog id="importDialog"> は各ページの共通部分にある） ====
+  const state = Store.state;
+  const importDialog = $("importDialog");
+  const importBody = $("importBody");
+
+  let importResult = null;
+
+  // 上部バーの「PDF読込」に、操作されたときの処理を付ける（Header.init() から呼ばれる）
+  function init() {
+    $("pdfImportBtn").addEventListener("click", () => $("pdfInput").click());
+    $("pdfInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      importBody.innerHTML = `<h2 id="importTitle">PDF を読み取っています…</h2><p class="import-meta">${esc(file.name)}</p>`;
+
+      importDialog.showModal();
+      try {
+        importResult = await read(file, {
+          courses: Store.data.courses,
+          inCourseType: Store.inCourseType,
+          fallbackType: state.courseType,
+        });
+        renderImport();
+      } catch (err) {
+        importBody.innerHTML = `<h2 id="importTitle">読み取れませんでした</h2>
+          <p class="import-meta">${esc(err.message || String(err))}</p>
+          <div class="import-actions"><button value="cancel">閉じる</button></div>`;
+      }
+    });
+    importBody.addEventListener("submit", (e) => {
+      if (e.submitter?.value === "apply" && importResult) applyImport();
+      importResult = null;
+    });
+  }
+
+  // PDF の読み取り結果と「取り込む」ボタンを出す
+  function renderImport() {
+    const r = importResult;
+
+    if (!r.kind || !r.rows.length) {
+      importBody.innerHTML = `<h2 id="importTitle">取り込める内容が見つかりませんでした</h2>
+        <p class="import-meta">名城大学の「試験成績一覧表」または「履修登録科目確認通知書」の PDF を選んでください。</p>
+        <div class="import-actions"><button value="cancel">閉じる</button></div>`;
+      return;
+    }
+    const meta = [
+      r.issued && `発行日 ${r.issued}`,
+      r.entrance && `${r.entrance}年度入学`,
+      r.courseType && COURSE_TYPES[r.courseType],
+    ]
+      .filter(Boolean)
+      .join("・");
+
+    const changeMeta =
+      (r.entrance && r.entrance !== state.entrance) || (r.courseType && r.courseType !== state.courseType);
+
+    const ok = r.rows.filter((x) => !x.problem).length;
+
+    importBody.innerHTML = `
+      <h2 id="importTitle">${esc(r.title)}の読み取り結果</h2>
+      <p class="import-meta">${esc(meta)} ／ ${r.rows.length}行のうち ${ok}行を取り込めます</p>
+      <p class="import-meta">${
+        r.kind === "grades"
+          ? "点数のある科目は、その学期の点数として入れます（同じ学期の回があれば上書き）。「履修中」は予定として入れます。"
+          : "登録した科目を、その学期の予定として入れます（点数が入っている回はそのまま）。"
+      }</p>
+      ${
+        changeMeta
+          ? `<label class="import-check"><input type="checkbox" id="importMeta" checked>
+        入学年度とコースを PDF に合わせる（今：${state.entrance}年度入学・${COURSE_TYPES[state.courseType]}）</label>`
+          : ""
+      }
+      <div class="import-table-wrap"><table class="import-table">
+        <thead><tr><th></th><th>PDF の科目名</th><th>このアプリの科目</th><th>学期</th><th>結果</th></tr></thead>
+        <tbody>${r.rows
+          .map(
+            (x, i) => `
+          <tr class="${x.problem ? "is-ng" : ""}">
+            <td><input type="checkbox" data-row="${i}" ${x.problem ? "disabled" : "checked"} aria-label="${esc(x.pdfName)}を取り込む"></td>
+            <td>${esc(x.pdfName)}</td>
+            <td>${x.course ? esc(x.course.name) : "—"}</td>
+            <td>${x.term ? TERM_LABEL(x.term) : "—"}</td>
+            <td>${esc(x.problem || x.note || (x.score != null ? `${x.score}点` : x.result))}</td>
+          </tr>`,
+          )
+          .join("")}</tbody>
+      </table></div>
+      <div class="import-actions">
+        <button value="cancel">やめる</button>
+        <button value="apply" class="primary" id="importApply">取り込む</button>
+      </div>`;
+  }
+
+  // チェックした行を履修計画に入れて保存する
+  function applyImport() {
+    const r = importResult;
+
+    if ($("importMeta")?.checked) {
+      if (r.entrance && ENTRANCE_YEARS.includes(r.entrance)) state.entrance = r.entrance;
+      if (r.courseType) state.courseType = r.courseType;
+    }
+    let count = 0;
+    importBody.querySelectorAll("input[data-row]:checked").forEach((box) => {
+      const x = r.rows[Number(box.dataset.row)];
+      if (!x || x.problem) return;
+
+      const p = (state.plan[x.course.id] ||= { attempts: [] });
+      const same = p.attempts.find((a) => a.term === x.term);
+
+      if (r.kind === "grades") {
+        if (same) {
+          if (x.score != null) same.score = x.score;
+        } else p.attempts.push({ term: x.term, score: x.score });
+      } else if (!same) {
+        p.attempts.push({ term: x.term, score: null });
+      }
+
+      if (x.code) p.code = x.code;
+      sortAttempts(p.attempts);
+      count++;
+    });
+    // 保存して、ページ・上部バー・サイドバーに知らせる
+    Store.change({});
+    showToast(`${count}科目を取り込みました`);
+  }
+
+  return { read, init };
 })();

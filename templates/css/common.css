@@ -1,4 +1,4 @@
-/* 履修リスト画面（list.html） */
+/* どのページでも使う見た目（色・上部バー・サイドバー・知らせ） */
 :root {
   --bg: #f4f5f7;
   --surface: #ffffff;
@@ -50,20 +50,12 @@ button, select, input { font: inherit; color: inherit; }
   padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
-.view-tabs { display: flex; }
-.view-tab {
-  padding: 6px 14px; border: 1px solid var(--line-strong); background: var(--surface);
-  cursor: pointer; margin-right: -1px;
-}
-.view-tab:first-child { border-radius: 6px 0 0 6px; }
-.view-tab:last-child { border-radius: 0 6px 6px 0; }
-.view-tab.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
-.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pill {
   padding: 5px 14px; border-radius: 999px; border: 1px solid var(--line-strong);
   background: var(--surface); cursor: pointer;
 }
-.pill:hover, .view-tab:hover:not(.is-active) { background: var(--head); }
+.pill:hover { background: var(--head); }
 .grade-select {
   padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface);
 }
@@ -74,6 +66,7 @@ button, select, input { font: inherit; color: inherit; }
   width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--line-strong);
   background: var(--surface); cursor: pointer;
 }
+.sidebar-toggle .material-symbols-outlined { font-size: 20px; line-height: 1; }
 .sidebar-toggle[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 
@@ -85,106 +78,6 @@ button, select, input { font: inherit; color: inherit; }
 
 /* ---- ペイン共通 ---- */
 .pane { display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
-
-/* ---- 履修リスト ---- */
-.list-toolbar {
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
-  border-bottom: 1px solid var(--line); flex-wrap: wrap;
-  max-width: 760px; width: 100%; margin: 0 auto;
-}
-.list-toolbar input[type=search] {
-  padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px;
-  background: var(--surface); flex: 1 1 160px; min-width: 0;
-}
-.list-toolbar select { padding: 5px 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); }
-.list-total { color: var(--muted); white-space: nowrap; }
-.list-total strong { color: var(--text); }
-
-.list-scroll { overflow-y: auto; flex: 1; min-height: 0; background: var(--bg); }
-.course-list { max-width: 760px; margin: 0 auto; padding: 8px 12px 24px; }
-.group-head {
-  position: sticky; top: 0; z-index: 1; margin: 6px 0 2px; padding: 3px 2px;
-  background: var(--bg); color: var(--muted); font-weight: 600; font-size: 12px;
-}
-/* 1科目を1行に収めて、スクロールを減らす（科目名・タグ・入力欄を横に並べる） */
-.course {
-  display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap;
-  padding: 3px 8px; margin-bottom: 2px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--surface); border-left: 4px solid transparent;
-}
-.course.is-plan { border-left-color: var(--plan-text); }
-.course.is-pass { border-left-color: #16a34a; }
-.course.is-fail { border-left-color: var(--mark-req); }
-.course-main { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-.course-main .name-btn { font-weight: 600; font-size: 13px; }
-.tags { display: flex; flex-wrap: wrap; gap: 3px; }
-.tag {
-  font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 999px;
-  border: 1px solid var(--line); color: var(--muted); background: var(--surface); white-space: nowrap;
-}
-.tag.kind-必修 { border-color: var(--mark-req); color: var(--mark-req); }
-.tag.kind-選必 { border-color: var(--accent); color: var(--accent); }
-.tag.p-◎ { background: var(--accent-soft); border-color: transparent; color: var(--mark-dbl); font-weight: 600; }
-.tag.p-※ { background: color-mix(in srgb, var(--mark-star) 14%, transparent); border-color: transparent; color: var(--mark-star); font-weight: 600; }
-.tag.p-○ { border-style: dashed; }
-.tag.std { background: var(--std); border-color: transparent; }
-.tag.std.is-now { background: var(--accent); color: #fff; }
-
-.course-input { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: 0 0 auto; }
-/* 1回分（初回・再履修）の入力欄 */
-.attempt { display: flex; align-items: center; gap: 6px; }
-.attempt-no { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.retake-btn {
-  border: 1px dashed var(--mark-req); background: none; color: var(--mark-req);
-  border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer;
-}
-.retake-btn:hover { background: color-mix(in srgb, var(--mark-req) 10%, transparent); }
-.term-sel, .score {
-  height: 26px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface);
-}
-.term-sel { padding: 0 6px; width: 108px; }
-.score { width: 72px; padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; }
-.score:disabled { background: var(--std); border-color: var(--line); }
-.score:invalid { border-color: var(--mark-req); }
-.status { width: 40px; font-size: 12px; font-weight: 700; text-align: center; }
-.attempt.is-plan .status { color: var(--plan-text); }
-.attempt.is-pass .status { color: #16a34a; }
-.attempt.is-fail .status { color: var(--mark-req); }
-.empty { color: var(--muted); text-align: center; padding: 24px; }
-
-/* ---- ポップオーバー ---- */
-.popover {
-  position: fixed; z-index: 50; width: 300px; max-height: 360px; overflow: auto;
-  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px;
-  box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px 12px;
-}
-.popover h3 { margin: 0 0 6px; font-size: 14px; }
-.popover .meta { color: var(--muted); font-size: 12px; margin: 2px 0; }
-.popover ul { list-style: none; margin: 6px 0 0; padding: 0; }
-.popover li button {
-  width: 100%; text-align: left; padding: 6px 8px; border: none; background: none; border-radius: 6px; cursor: pointer;
-}
-.popover li button:hover { background: var(--accent-soft); }
-.popover li small { color: var(--muted); }
-.popover .actions { display: flex; gap: 8px; margin-top: 10px; }
-.popover .actions a, .popover .actions button {
-  flex: 1; text-align: center; padding: 6px; border-radius: 6px; border: 1px solid var(--line-strong);
-  background: var(--surface); text-decoration: none; color: var(--text); cursor: pointer;
-}
-.popover .actions .danger { border-color: var(--mark-req); color: var(--mark-req); }
-.popover .empty { color: var(--muted); }
-
-
-@media (max-width: 640px) {
-  .topbar, .list-toolbar { padding-left: 8px; padding-right: 8px; }
-  .course-list { padding-left: 8px; padding-right: 8px; }
-  .course-input { width: 100%; align-items: stretch; }
-  .attempt .term-sel { flex: 1; }
-  .retake-btn { align-self: flex-start; }
-}
-
-
-
 /* ---- 卒業判定サイドバー ---- */
 .sidebar {
   position: fixed; top: 48px; right: 0; bottom: 0; z-index: 40;
@@ -207,12 +100,12 @@ button, select, input { font: inherit; color: inherit; }
 .year-table tr.is-current td { background: var(--accent-soft); font-weight: 700; }
 
 .prog { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
-.prog summary {
+.prog > summary {
   display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; list-style: none; font-weight: 600;
 }
-.prog summary::-webkit-details-marker { display: none; }
-.prog summary::after { content: "∨"; margin-left: 6px; color: var(--muted); font-weight: 400; }
-.prog[open] summary::after { content: "∧"; }
+.prog > summary::-webkit-details-marker { display: none; }
+.prog > summary::after { content: "∨"; margin-left: 6px; color: var(--muted); font-weight: 400; }
+.prog[open] > summary::after { content: "∧"; }
 .prog .badge { margin-left: auto; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--plan); color: var(--plan-text); }
 .prog .badge.ok { background: var(--hl); color: var(--text); }
 .req-list { list-style: none; margin: 0; padding: 0 10px 8px; }
@@ -221,14 +114,7 @@ button, select, input { font: inherit; color: inherit; }
 .req-list li.short .val { color: var(--mark-req); font-weight: 700; }
 .req-list progress { grid-column: 1 / -1; width: 100%; height: 5px; accent-color: var(--accent); }
 .sidebar-note { color: var(--muted); font-size: 11px; margin: 8px 0 0; }
-
-/* 科目名ボタン（タッチで詳細・シラバス） */
-.name-btn {
-  border: none; background: none; padding: 0; cursor: pointer; text-align: left;
-}
-.name-btn:hover { color: var(--accent); text-decoration: underline; }
 .prog-name { font-weight: 400; color: var(--muted); }
-
 /* サイドバーを開いている間はヘッダー以外を押し縮めて、隠さずに入力できるようにする */
 @media (min-width: 900px) {
   .app.has-sidebar > .pane { margin-right: 320px; }
@@ -242,22 +128,8 @@ button, select, input { font: inherit; color: inherit; }
   }
   .app.has-sidebar > .pane { margin-bottom: 50vh; }
 }
-
-/* 科目の詳細：開講クラス一覧 */
-.popover .sem { margin-top: 10px; font-weight: 600; color: var(--text); }
-.popover ul.offers { margin-top: 4px; }
-.popover ul.offers a {
-  display: block; padding: 6px 8px; border-radius: 6px; color: var(--text); text-decoration: none;
-}
-.popover ul.offers a:hover { background: var(--accent-soft); }
-.popover ul.offers small { display: block; color: var(--muted); }
-
 /* サイドバー見出しのコース名 */
 .sidebar-head h2 small { font-size: 11px; font-weight: 400; color: var(--muted); }
-
-/* 入学年度の決まりで卒業要件に数えない科目 */
-.tag.not-counted { border-color: var(--mark-req); color: var(--mark-req); background: none; }
-
 /* 進級・研究ゼミ・卒研着手・卒業などの判定 */
 .judge-list { list-style: none; margin: 0 0 10px; padding: 0; }
 .judge-head { margin: 12px 0 6px; font-size: 13px; }
@@ -271,9 +143,16 @@ button, select, input { font: inherit; color: inherit; }
 .judge-list .badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--plan); color: var(--plan-text); }
 .judge-list .badge.ok { background: var(--hl); color: var(--text); }
 
-/* 入力の注意（開講していない学期・上の学年の授業） */
-.attempt-warn { margin: 0; font-size: 11px; color: var(--mark-req); text-align: right; }
-.tag.free { border-style: dashed; }
+/* ---- 上部バーのページ移動 ---- */
+.page-nav { display: flex; gap: 4px; }
+.page-link { padding: 5px 12px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.page-link:hover { background: var(--head); }
+.page-link.is-active { background: var(--accent); color: #fff; }
+
+/* ---- サイドバーの学期と単位の合計 ---- */
+.sidebar-term { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: var(--muted); }
+.sidebar-total { margin: 0 0 8px; color: var(--muted); }
+.sidebar-total strong { color: var(--text); }
 
 /* ---- PDF の読み取り結果 ---- */
 .import-dialog {
@@ -296,3 +175,34 @@ button, select, input { font: inherit; color: inherit; }
   padding: 6px 16px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer;
 }
 .import-actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ---- サイドバー：GPA の表 ---- */
+.gpa-box:empty { display: none; }
+.gpa-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 12px; }
+.gpa-table th, .gpa-table td { border: 1px solid var(--line); padding: 3px 8px; }
+.gpa-table thead th { background: var(--head); font-weight: 500; text-align: right; }
+.gpa-table thead th:first-child, .gpa-table tbody th { text-align: left; font-weight: 500; }
+.gpa-table td { text-align: right; font-variant-numeric: tabular-nums; }
+.gpa-table tbody tr:last-child td, .gpa-table tbody tr:last-child th { font-weight: 700; }
+.gpa-status { display: inline-block; min-width: 18px; text-align: center; padding: 0 4px; border-radius: 4px; }
+.gpa-status.s-A, .gpa-status.s-B { background: var(--hl); }
+.gpa-status.s-D, .gpa-status.s-E { color: var(--mark-req); background: var(--plan); }
+
+/* ---- サイドバー：9 項目の行を開くと出る、まだ取っていない科目 ---- */
+.req-list details.req > summary { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; cursor: pointer; list-style: none; }
+.req-list details.req > summary::-webkit-details-marker { display: none; }
+.req-list details.req > summary > span:first-child::before { content: "▸ "; color: var(--muted); }
+.req-list details.req[open] > summary > span:first-child::before { content: "▾ "; }
+.prog .req-list > li { display: block; }
+.req-list li.short > details > summary .val { color: var(--mark-req); font-weight: 700; }
+.need-head { margin: 4px 0 2px; font-size: 11px; color: var(--mark-req); }
+.need-head.ok { color: var(--muted); }
+.need-list { list-style: none; margin: 0 0 4px; padding: 0 0 0 10px; border-left: 2px solid var(--line); }
+.need-list li { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 0; }
+.need-list li.none { color: var(--muted); font-size: 11px; }
+.need-list .term { flex: none; font-size: 10px; color: var(--muted); background: var(--std); border-radius: 4px; padding: 0 4px; min-width: 46px; text-align: center; }
+.need-list .name { flex: 1; min-width: 0; }
+.need-list .cr { flex: none; font-size: 10px; color: var(--muted); }
+.plan-add { flex: none; font-size: 10px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--accent); cursor: pointer; }
+.plan-add:hover { background: var(--accent-soft); }
