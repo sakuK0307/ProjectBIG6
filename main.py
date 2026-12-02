@@ -1,6 +1,35 @@
-from flask import Flask, request, render_template
+import json
+from pathlib import Path
 
-app=Flask(__name__)
+from flask import Flask, jsonify, render_template, request, send_from_directory
+from sqlalchemy.dialects.sqlite import insert
+
+from back.db import db, init_db
+from back.enums import CourseType
+from back.models.model import LocalPlan
+
+app = Flask(__name__)
+init_db(app)
+
+LOCAL_PLAN_ID = 1
+TERMS = ("1前", "1後", "2前", "2後", "3前", "3後", "4前", "4後")
+COURSE_TYPES = tuple(course.value for course in CourseType)
+
+
+@app.get("/list.html")
+def list_page():
+    return render_template("list.html")
+
+
+@app.get("/css/<path:filename>")
+def page_css(filename):
+    return send_from_directory("templates/css", filename)
+
+
+@app.get("/js/<path:filename>")
+def page_js(filename):
+    return send_from_directory("templates/js", filename)
+
 
 # HOME画面
 @app.route("/")
@@ -26,119 +55,86 @@ def get_hello():
 
 @app.route("/api/courses", methods=["GET"])
 def get_courses():
-    """"""
-    return """
-{
-  "timetableYear": 2026,
-  "rules": {
-    "requirements": {
-      "advanced": {
-        "PC": [10, 20, 8, 12, 21, 14, 9, 15, 104],
-        "DE": [],
-        "HM": [],
-        "NS": []
-      },
-      "general": {
-        "PC": [10, 20, 8, 12, 10, 16, 9, 20, 104],
-        "DE": [],
-        "HM": [],
-        "NS": []
-      }
-    },
-    "notCounted": [],
-    "judgments": {}
-  },
-  "courses": [
-    {
-      "id": "r6",
-      "name": "英語コミュニケーションⅠ",
-      "dept": "総合基礎部門",
-      "group": "",
-      "kind": "選必",
-      "credits": 1,
-      "terms": ["1前"],
-      "prog": {
-        "PC": "",
-        "DE": "",
-        "HM": "",
-        "NS": ""
-      },
-      "req": ["総選", "総計"],
-      "hidden": false,
-      "courseType": "both",
-      "dsai": false,
-      "offers": []
-    }
-  ]
-}""", 500
+    catalog_path = Path(__file__).resolve().parent / "scripts" / "data" / "course.json"
+    with catalog_path.open(encoding="utf-8") as source:
+        catalog = json.load(source)
+
+    return jsonify(
+        timetableYear=catalog["timetableYear"],
+        rules=catalog["rules"],
+        courses=catalog["courses"],
+    )
 
 
 @app.route("/api/plan", methods=["GET"])
 def get_plan():
-    return """
-{
-  "term": "3前",
-  "entrance": 2025,
-  "courseType": "advanced",
-  "plan": {
-    "r6": {
-      "attempts": [
-        {
-          "term": "1前",
-          "score": 85
-        }
-      ]
-    },
-    "r7": {
-      "attempts": [
-        {
-          "term": "1後",
-          "score": 45
-        },
-        {
-          "term": "2後",
-          "score": null
-        }
-      ],
-      "code": "641201"
+    saved = db.session.get(LocalPlan, LOCAL_PLAN_ID)
+    payload = saved.payload if saved is not None else {
+        "term": "3前", "entrance": 2025, "courseType": "advanced", "plan": {},
     }
-  }
-}
-""",500
+    response = jsonify(payload)
+    response.cache_control.no_store = True
+    return response
+
+
+def plan_errors(body):
+    """フロントが送った履修計画で、保存できない項目を返す。"""
+    if not isinstance(body, dict):
+        return ["JSON のオブジェクトを送ってください"]
+
+    errors = []
+    if body.get("term") not in TERMS:
+        errors.append("term は 1前〜4後 の学期を指定してください")
+    entrance = body.get("entrance")
+    if type(entrance) is not int or entrance not in range(2023, 2027):
+        errors.append("entrance は 2023〜2026 の入学年度を指定してください")
+    if body.get("courseType") not in COURSE_TYPES:
+        errors.append("courseType は advanced または general を指定してください")
+
+    plan = body.get("plan")
+    if not isinstance(plan, dict):
+        return errors + ["plan は科目IDをキーとするオブジェクトにしてください"]
+    for subject_id, entry in plan.items():
+        path = f"plan/{subject_id}"
+        if not isinstance(entry, dict):
+            errors.append(f"{path} はオブジェクトにしてください")
+            continue
+        if "code" in entry and not isinstance(entry["code"], str):
+            errors.append(f"{path}/code は講義コードの文字列にしてください")
+        attempts = entry.get("attempts")
+        if not isinstance(attempts, list) or not attempts:
+            errors.append(f"{path}/attempts に1回以上の履修を指定してください")
+            continue
+        for index, attempt in enumerate(attempts):
+            where = f"{path}/attempts/{index}"
+            if not isinstance(attempt, dict):
+                errors.append(f"{where} はオブジェクトにしてください")
+                continue
+            if attempt.get("term") not in TERMS:
+                errors.append(f"{where}/term は 1前〜4後 の学期を指定してください")
+            score = attempt.get("score")
+            valid_score = score is None or (type(score) is int and 0 <= score <= 100)
+            if "score" not in attempt or not valid_score:
+                errors.append(f"{where}/score は 0〜100 の整数か null にしてください")
+    return errors
 
 
 @app.route("/api/plan", methods=["PUT"])
 def update_plan():
-    data=request.json()
-    return """
-{
-  "term": "3前",
-  "entrance": 2025,
-  "courseType": "advanced",
-  "plan": {
-    "r6": {
-      "attempts": [
-        {
-          "term": "1前",
-          "score": 85
-        }
-      ]
-    },
-    "r7": {
-      "attempts": [
-        {
-          "term": "1後",
-          "score": 45
-        },
-        {
-          "term": "2後",
-          "score": null
-        }
-      ],
-      "code": "641201"
-    }
-  }
-}"""
+    body = request.get_json(silent=True)
+    errors = plan_errors(body)
+    if errors:
+        return jsonify(error="履修計画の形がおかしいので保存しませんでした", details=errors), 400
+
+    # 初回の作成と2回目以降の上書きを、同じ1回のSQLで行う。
+    statement = insert(LocalPlan).values(id=LOCAL_PLAN_ID, payload=body)
+    upsert = statement.on_conflict_do_update(
+        index_elements=[LocalPlan.id],
+        set_={"payload": statement.excluded.payload},
+    )
+    db.session.execute(upsert)
+    db.session.commit()
+    return jsonify(body)
 
 if(__name__=="__main__"):
     # ローカルホスト 5000ポートで実行
