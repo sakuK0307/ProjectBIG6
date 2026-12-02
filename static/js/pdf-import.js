@@ -1,0 +1,175 @@
+// 名城大学の「試験成績一覧表」の PDF を読み取る。履修リスト（list.js）が使う。
+// PDF はブラウザの中だけで読み、どこにも送らない。pdf.js は初めて使うときに CDN から読み込む。
+// 入学年度とコースは固定（2025・先進）。
+
+import { ENTRANCE, COURSE_TYPE } from "./list-rules.js";
+
+// ==== PDF を読み取る（画面には触らない） ====
+const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/";
+const PDFJS_URL = PDFJS_BASE + "build/pdf.min.js";
+const WORKER_URL = PDFJS_BASE + "build/pdf.worker.min.js";
+const CMAP_URL = PDFJS_BASE + "cmaps/";
+const FONT_URL = PDFJS_BASE + "standard_fonts/";
+const PERIOD = "(前期|後期|通年)";
+const KIND = "(必修|選必|選択|自由)";
+
+let loading = null;
+
+// pdf.js を初めて使うときだけ読み込む
+function loadPdfjs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  loading ||= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = PDFJS_URL;
+    s.onload = () => {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = WORKER_URL;
+      resolve(window.pdfjsLib);
+    };
+    s.onerror = () => {
+      loading = null;
+      reject(new Error("PDF を読むための部品（pdf.js）を読み込めませんでした"));
+    };
+    document.head.appendChild(s);
+  });
+  return loading;
+}
+
+// ページごとに、同じ高さの文字を 1 行にまとめてテキストにする
+async function extractText(file) {
+  const lib = await loadPdfjs();
+  const doc = await lib.getDocument({
+    data: await file.arrayBuffer(),
+    cMapUrl: CMAP_URL,
+    cMapPacked: true,
+    standardFontDataUrl: FONT_URL,
+  }).promise;
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const content = await (await doc.getPage(i)).getTextContent();
+    const items = content.items
+      .filter((it) => it.str && it.str.trim())
+      .map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5] }));
+    const lines = [];
+    for (const it of items) {
+      const line = lines.find((l) => Math.abs(l.y - it.y) < 2.5);
+      if (line) line.items.push(it);
+      else lines.push({ y: it.y, items: [it] });
+    }
+    lines.sort((a, b) => b.y - a.y);
+    pages.push(
+      lines
+        .map((l) =>
+          l.items
+            .sort((a, b) => a.x - b.x)
+            .map((it) => it.s)
+            .join(" "),
+        )
+        .join("\n"),
+    );
+  }
+  return pages.join("\n");
+}
+
+// 全角・半角をそろえ、空白を 1 つにする
+const flatten = (t) => t.normalize("NFKC").replace(/\s+/g, " ");
+
+const ROMAN = [
+  ["IV", "4"],
+  ["III", "3"],
+  ["II", "2"],
+  ["I", "1"],
+  ["V", "5"],
+];
+
+// 科目名の書き方の違い（Ⅰ と １ など）をそろえて照合に使う
+function normName(s) {
+  let t = String(s)
+    .normalize("NFKC")
+    .replace(/^\[遠\]/, "")
+    .replace(/\*+$/, "")
+    .replace(/[<([].*?[>)\]]/g, "")
+    .replace(/[\s・･]/g, "");
+  for (const [r, a] of ROMAN) {
+    if (t.endsWith(r)) {
+      t = t.slice(0, -r.length) + a;
+      break;
+    }
+  }
+  return t;
+}
+
+// 学年と開講期から学期（"2前" など）を決める。通年は標準の学期に合わせる
+function toTerm(grade, period, course) {
+  if (!(grade >= 1 && grade <= 4)) return null;
+  let half = period.startsWith("前") ? "前" : period.startsWith("後") ? "後" : null;
+  if (!half) half = course?.terms?.[0]?.[1] || "前";
+  return `${grade}${half}`;
+}
+
+// 発行日（"2026-04-01" の形）。書いてなければ null
+function issuedOf(text) {
+  const m = text.match(/(20\d\d)\/ ?(\d{1,2})\/ ?(\d{1,2})(?!\d)/);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : null;
+}
+
+// 成績の欄から点数を読む（「履修中」は予定 = null）
+function scoreOf(token) {
+  if (/^\d{1,3}$/.test(token)) return { score: Math.min(100, Number(token)), result: token };
+  if (token === "履修") return { score: null, result: "履修中" };
+  if (/^[NＮ]$/.test(token)) return { score: 60, result: "認定", note: "認定科目（60点として取り込み）" };
+  return { score: null, result: token, problem: `点数「${token}」を読み取れませんでした` };
+}
+
+// 試験成績一覧表の行を読む
+function parseGrades(text, find) {
+  const re = new RegExp(`(\\d+\\.\\d) (20\\d\\d) ${KIND} ${PERIOD} (\\S+)`, "g");
+  const rows = [];
+  let m;
+  while ((m = re.exec(text))) {
+    const before = text
+      .slice(Math.max(0, m.index - 120), m.index)
+      .trim()
+      .split(" ")
+      .slice(-6);
+    let course = null,
+      pdfName = before.slice(-3, -2)[0] || before[0] || "";
+    for (let k = before.length - 1; k >= 0; k--) {
+      const hit = find(before[k]);
+      if (hit) {
+        course = hit;
+        pdfName = before[k];
+        break;
+      }
+    }
+    const year = Number(m[2]);
+    const s = scoreOf(m[5]);
+    const term = course ? toTerm(year - ENTRANCE + 1, m[4], course) : null;
+    rows.push({
+      pdfName: pdfName.replace(/^\[遠\]/, "").replace(/\*+$/, ""),
+      course,
+      term,
+      ...s,
+      problem: !course ? "科目表にない科目です" : !term ? "学期を決められませんでした" : s.problem,
+    });
+  }
+  return rows;
+}
+
+// 試験成績一覧表かを確かめて、科目データと照合した行の一覧を返す（科目は先進コースのものを先に探す）
+function parseText(rawText, courses) {
+  const text = flatten(rawText);
+  const index = new Map();
+  const ordered = [...courses.filter((c) => c.courseType === "both" || c.courseType === COURSE_TYPE), ...courses];
+  for (const c of ordered) {
+    const key = normName(c.name);
+    if (!index.has(key)) index.set(key, c);
+  }
+  const find = (name) => index.get(normName(name)) || null;
+  const isGrades = text.replace(/ /g, "").includes("試験成績一覧表");
+  return { isGrades, issued: issuedOf(text), rows: isGrades ? parseGrades(text, find) : [] };
+}
+
+// PDF ファイルを読み取って結果を返す：{ isGrades, issued, rows: [{ pdfName, course, term, score, result, note, problem }] }
+export async function readPdf(file, courses) {
+  return parseText(await extractText(file), courses);
+}

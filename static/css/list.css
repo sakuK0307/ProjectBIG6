@@ -1,0 +1,169 @@
+/* 履修リスト画面（templates/list.html）の見た目 */
+
+/* ==== 土台（色・文字・知らせ） ==== */
+:root {
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --line: #e2e8f0;
+  --line-strong: #cdd9e8;
+  --text: #263248;
+  --muted: #64748b;
+  --accent: #3b82f6;
+  --accent-soft: #edf4ff;
+  --plan: #fff3dc;
+  --plan-text: #a16207;
+  --std: #e9edf2;
+  --head: #dce4ef;
+  --mark-req: #b42318;
+  --mark-dbl: #315e91;
+  --mark-star: #7c3aed;
+  --hl: #d6efe3;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, sans-serif;   /* 履修下書きと同じ */
+  font-size: 14px;
+}
+button, select, input { font: inherit; color: inherit; }
+
+.app { display: block; }
+
+/* 画面の下に出す短い知らせ */
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  background: var(--text); color: var(--surface); padding: 8px 16px; border-radius: 8px; z-index: 60;
+}
+
+
+/* ==== 履修リストの一覧・入力欄・タグ・科目の窓 ==== */
+/* ---- 履修リスト ---- */
+
+/* ページの幅と見出し（履修下書きの .container・header と同じ） */
+.list-page { max-width: 1440px; margin: 48px auto; padding: 0 24px; }
+.page-head { margin-bottom: 24px; }
+.page-head h1 { margin: 0 0 8px; font-size: 2em; }
+.page-head p { margin: 16px 0 0; color: var(--muted); font-size: 16px; }
+.course-list { padding-bottom: 24px; }
+/* 部門の見出し（時間割の曜日の見出しと同じ） */
+.group-head {
+  position: sticky; top: 0; z-index: 1; margin: 12px 0 2px; padding: 4px 12px;
+  border-radius: 4px; background: var(--head); color: #000; font-weight: bold;
+}
+.group-head:first-child { margin-top: 0; }
+/* 1科目を1行に収めて、スクロールを減らす（科目名・タグ・入力欄を横に並べる）。時間割のマスと同じ白い箱 */
+.course {
+  display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap;
+  padding: 3px 12px; margin-bottom: 2px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface);
+}
+/* 色は時間割の登録済み（緑）・卒業要件の足りない（黄）に合わせる */
+.course.is-pass { background: #d6efe3; border-color: #83bda2; }
+.course.is-plan { background: #fff3dc; border-color: #f0cf8f; }
+.course.is-fail { background: #fdecea; border-color: #f1b3ab; }
+.course-main { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.course-main .name { font-weight: 600; font-size: 14px; }
+.tags { display: flex; flex-wrap: wrap; gap: 3px; }
+/* 講義選択の単位数の札（.course-option-credits）と同じ形 */
+.tag {
+  font-size: 12px; line-height: 1.2; padding: 2px 6px; border-radius: 4px;
+  border: 1px solid var(--line); color: var(--muted); background: var(--surface); white-space: nowrap;
+}
+.tag.kind-必修 { border-color: var(--mark-req); color: var(--mark-req); }
+.tag.kind-選必 { border-color: var(--accent); color: var(--accent); }
+.tag.p-◎ { background: var(--accent-soft); border-color: transparent; color: var(--mark-dbl); font-weight: 600; }
+.tag.p-※ { background: color-mix(in srgb, var(--mark-star) 14%, transparent); border-color: transparent; color: var(--mark-star); font-weight: 600; }
+.tag.p-○ { border-style: dashed; }
+.tag.std { background: var(--std); border-color: transparent; }
+
+.course-input { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: 0 0 auto; }
+/* 1回分（初回・再履修）の入力欄 */
+.attempt { display: flex; align-items: center; gap: 6px; }
+.attempt-no { font-size: 11px; color: var(--muted); white-space: nowrap; }
+/* 時間割の空きマス（＋）と同じ色 */
+.retake-btn {
+  border: 1px solid #afc4df; background: #edf4ff; color: #315e91;
+  border-radius: 4px; padding: 2px 10px; font-size: 12px; cursor: pointer;
+}
+.retake-btn:hover { background: #e2eeff; border-color: #7198cb; }
+.term-sel, .score {
+  height: 26px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface);
+}
+.term-sel:hover, .score:enabled:hover { border-color: #7198cb; }
+.term-sel { padding: 0 6px; width: 108px; }
+.score { width: 72px; padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.score:disabled { background: var(--std); border-color: var(--line); }
+.score:invalid { border-color: var(--mark-req); }
+/* 卒業要件カードの「未充足」の札（.status-badge）と同じ形 */
+.status { width: 48px; padding: 3px 0; border-radius: 4px; font-size: 12px; font-weight: 600; text-align: center; }
+.status:empty { visibility: hidden; }
+.attempt.is-plan .status { background: #ffebc6; color: #713c0e; }
+.attempt.is-pass .status { background: #fff; color: #183f31; }
+.attempt.is-fail .status { background: #fff; color: var(--mark-req); }
+.empty { color: var(--muted); text-align: center; padding: 24px; }
+
+
+@media (max-width: 640px) {
+  .list-page { margin-top: 24px; padding: 0 12px; }
+  .course-input { width: 100%; align-items: stretch; }
+  .attempt .term-sel { flex: 1; }
+  .retake-btn { align-self: flex-start; }
+}
+
+
+
+
+
+/* 入学年度の決まりで卒業要件に数えない科目 */
+
+
+/* 入力の注意（開講していない学期・上の学年の授業） */
+
+/* ==== 右側のサイドバー（☰ メニュー）。ほかのページの static/header.css と同じ見た目 ==== */
+:root { --sidebar-width: clamp(200px, 20vw, 320px); }
+.sidebar {
+  position: fixed; top: 0; right: 0; z-index: 1001;
+  width: var(--sidebar-width); height: 100vh; padding: 25px;
+  background: white; color: #263248; box-shadow: -3px 0 10px rgba(0, 0, 0, 0.2);
+  transform: translateX(100%); transition: transform 0.3s ease;   /* 最初は右に隠しておく */
+}
+.sidebar.active { transform: translateX(0); }
+.close-button { display: block; margin-left: auto; font-size: 30px; background: none; border: none; cursor: pointer; }
+/* 開いている間は、一覧をサイドバーの分だけ狭くする */
+.list-page { transition: padding-right 0.3s ease; }
+body.menu-open .list-page { padding-right: calc(24px + var(--sidebar-width)); }
+@media (max-width: 600px) {
+  :root { --sidebar-width: clamp(180px, 80vw, 300px); }
+}
+
+/* ==== PDF から読み込む（ボタンと、確かめる窓） ====
+   ボタンは履修下書きの講義選択（static/style.css の #course-picker button）、窓は卒業要件カード（.requirements-card）と同じ形 */
+.page-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
+.page-tools small { color: #64748b; font-size: 13px; }
+.pdf-btn, .import-actions button {
+  min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; color: #263248;
+  border: 1px solid #cdd9e8; border-radius: 4px; background: #fff; cursor: pointer;
+}
+.pdf-btn:hover, .import-actions button:hover { background: #edf4ff; border-color: #7198cb; }
+.import-actions .primary { background: #edf4ff; border: 2px solid #3b82f6; }
+.import-actions .primary:hover { background: #dbe8ff; border-color: #3b82f6; }
+.pdf-btn:focus-visible, .import-actions button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+
+.import-dialog {
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0;
+  border: none; border-radius: 4px; background: #fff; color: #263248; box-shadow: 0 4px 24px #0000001a;
+}
+.import-dialog:focus { outline: none; }
+.import-dialog::backdrop { background: #26324859; }
+.import-body { display: flex; flex-direction: column; gap: 8px; padding: 24px; max-height: calc(100vh - 48px); }
+.import-body h2 { margin: 0 0 4px; font-size: 18px; }
+.import-meta { margin: 0; color: #64748b; font-size: 13px; }
+.import-table-wrap { overflow: auto; min-height: 0; flex: 1; margin-top: 8px; border: 1px solid #e2e8f0; border-radius: 4px; }
+.import-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.import-table th, .import-table td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
+.import-table thead th { position: sticky; top: 0; background: #dce4ef; }
+.import-table tr.is-ng { color: #94a3b8; background: #f5f7fb; }
+.import-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
