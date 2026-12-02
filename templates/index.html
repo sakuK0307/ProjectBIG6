@@ -1,163 +1,182 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ProjectBIG6 | 履修下書き</title>
-  <link rel="stylesheet" href="./style.css">
-  <script src="./src/main.js" defer></script>
-  <script src="./src/graduation-requirements.js" type="module"></script>
+  
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='style.css') }}">
+
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='header.css') }}">
+
+<script src="{{ url_for('static', filename='src/main.js') }}" defer></script>
+
+<script src="{{ url_for('static', filename='src/graduation-requirements.js') }}"
+        type="module"></script>
+
 </head>
+
 <body>
+
+  <!-- ヘッダー -->
+  <header class="header">
+
+    <h1 class="logo">MY WEBSITE</h1>
+
+    <nav class="navigation">
+      <a href="{{ url_for('home') }}">HOME</a>
+      <a href="{{ url_for('list_page') }}">LIST</a>
+      <a href="{{ url_for('check_page') }}">CHECK</a>
+    </nav>
+
+    <button
+      id="menuButton"
+      class="menu-button"
+      aria-label="メニューを開く"
+      aria-expanded="false">
+      ☰
+    </button>
+
+  </header>
+
+  <!-- メイン画面 -->
   <main class="container">
     <div class="page-layout">
+
       <section class="draft-section">
         <header>
           <h1>履修下書き</h1>
           <p>時間割を作成しましょう</p>
         </header>
+
         <div class="timetable">
           <div class="timetable-grid" id="timetable"></div>
         </div>
       </section>
-      
+
       <!-- 卒業要件カード -->
-    <aside class="requirements-card">
-      <div class="requirements-header">
-        <h2>卒業要件</h2>
-        <p id="requirements-profile"></p>
-      </div>
+      <aside class="requirements-card">
 
-      <div class="requirements-status" aria-live="polite">
-        <span>プログラム修了判定</span>
-        <span class="status-badge" id="requirements-status">読み込み中</span>
-      </div>
-
-      <h3>総合基礎部門</h3>
-      <div class="credit-list">
-        <div class="credit-item">
-          <div class="credit-label">選択必修科目</div>
-          <progress value="0" aria-label="選択必修科目"></progress>
-          <span class="credit-count">—</span>
+        <div class="requirements-header">
+          <h2>卒業要件</h2>
+          <p id="requirements-profile"></p>
         </div>
 
-        <div class="credit-item">
-          <div class="credit-label">合計単位数</div>
-          <progress value="0" aria-label="合計単位数"></progress>
-          <span class="credit-count">—</span>
-        </div>
-      </div>
-
-      <h3>専門教育部門</h3>
-      <div class="credit-list">
-        <div class="credit-item">
-          <div class="credit-label"><span class="credit-label-group">理工基礎</span><span class="credit-label-separator">・</span><span class="credit-label-detail">指定科目</span></div>
-          <progress value="0" aria-label="理工基礎・指定科目"></progress>
-          <span class="credit-count">—</span>
+        <div class="requirements-status" aria-live="polite">
+          <span>プログラム修了判定</span>
+          <span class="status-badge" id="requirements-status">読み込み中</span>
         </div>
 
-        <div class="credit-item">
-          <div class="credit-label"><span class="credit-label-group">理工基礎</span><span class="credit-label-separator">・</span><span class="credit-label-detail">選択必修科目</span></div>
-          <progress value="0" aria-label="理工基礎・選択必修科目"></progress>
-          <span class="credit-count">—</span>
+        <h3>総合基礎部門</h3>
+
+        <div class="credit-list">
+          <div class="credit-item">
+            <div class="credit-label">選択必修科目</div>
+            <progress value="0" aria-label="選択必修科目"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
+          <div class="credit-item">
+            <div class="credit-label">合計単位数</div>
+            <progress value="0" aria-label="合計単位数"></progress>
+            <span class="credit-count">—</span>
+          </div>
         </div>
 
-        <div class="credit-item">
-          <div class="credit-label">必修科目</div>
-          <progress value="0" aria-label="必修科目"></progress>
-          <span class="credit-count">—</span>
+        <h3>専門教育部門</h3>
+
+        <div class="credit-list">
+
+          <div class="credit-item">
+            <div class="credit-label"><span class="credit-label-group">理工基礎</span><span class="credit-label-separator">・</span><span class="credit-label-detail">指定科目</span></div>
+            <progress value="0" aria-label="理工基礎・指定科目"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
+          <div class="credit-item">
+            <div class="credit-label"><span class="credit-label-group">理工基礎</span><span class="credit-label-separator">・</span><span class="credit-label-detail">選択必修科目</span></div>
+            <progress value="0" aria-label="理工基礎・選択必修科目"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
+          <div class="credit-item">
+            <div class="credit-label">必修科目</div>
+            <progress value="0" aria-label="必修科目"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
+          <div class="credit-item">
+            <div class="credit-label"><span class="credit-label-group">プログラム指定</span><span class="credit-label-separator">・</span><span class="credit-label-detail">◎科目</span></div>
+            <progress value="0" aria-label="プログラム指定・◎科目"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
+          <div class="credit-item">
+            <div class="credit-label"><span class="credit-label-group">プログラム指定</span><span class="credit-label-separator">・</span><span class="credit-label-detail">※科目</span></div>
+            <progress value="0" aria-label="プログラム指定・※科目"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
+          <div class="credit-item">
+            <div class="credit-label"><span class="credit-label-group">プログラム指定</span><span class="credit-label-separator">・</span><span class="credit-label-detail">○科目（※含む）</span></div>
+            <progress value="0" aria-label="プログラム指定・○科目（※含む）"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
+          <div class="credit-item">
+            <div class="credit-label">合計単位数</div>
+            <progress value="0" aria-label="合計単位数"></progress>
+            <span class="credit-count">—</span>
+          </div>
+
         </div>
 
-        <div class="credit-item">
-          <div class="credit-label"><span class="credit-label-group">プログラム指定</span><span class="credit-label-separator">・</span><span class="credit-label-detail">◎科目</span></div>
-          <progress value="0" aria-label="プログラム指定・◎科目"></progress>
-          <span class="credit-count">—</span>
+        <details class="credit-subjects requirements-shortfalls" hidden>
+          <summary>不足単位数</summary>
+          <ul id="requirements-shortfalls"></ul>
+        </details>
+
+        <p class="sample-note" id="requirements-note" role="status"></p>
+
+        <div class="requirements-footer">
+          <label for="requirements-program">プログラム</label>
+          <select id="requirements-program" disabled></select>
         </div>
 
-        <div class="credit-item">
-          <div class="credit-label"><span class="credit-label-group">プログラム指定</span><span class="credit-label-separator">・</span><span class="credit-label-detail">※科目</span></div>
-          <progress value="0" aria-label="プログラム指定・※科目"></progress>
-          <span class="credit-count">—</span>
-        </div>
-
-        <div class="credit-item">
-          <div class="credit-label"><span class="credit-label-group">プログラム指定</span><span class="credit-label-separator">・</span><span class="credit-label-detail">○科目（※含む）</span></div>
-          <progress value="0" aria-label="プログラム指定・○科目（※含む）"></progress>
-          <span class="credit-count">—</span>
-        </div>
-
-        <div class="credit-item">
-          <div class="credit-label">合計単位数</div>
-          <progress value="0" aria-label="合計単位数"></progress>
-          <span class="credit-count">—</span>
-        </div>
-      </div>
-
-      <details class="credit-subjects requirements-shortfalls" hidden>
-        <summary>不足単位数</summary>
-        <ul id="requirements-shortfalls"></ul>
-      </details>
-      <p class="sample-note" id="requirements-note" role="status"></p>
-      <div class="requirements-footer">
-        <label for="requirements-program">プログラム</label>
-        <select id="requirements-program" disabled></select>
-      </div>
-    </aside>
+      </aside>
 
     </div>
   </main>
 
+  <!-- 講義選択画面 -->
   <section id="course-picker" aria-labelledby="course-picker-title" hidden>
+
     <div class="course-picker-heading">
       <h2 id="course-picker-title"></h2>
       <button type="button" id="close-course-picker" aria-label="講義選択を閉じる">×</button>
     </div>
+
     <ul id="course-options"></ul>
     <button type="button" id="remove-course" hidden>登録を削除</button>
+
   </section>
-  
-    <!-- ヘッダー -->
-    <header class="header">
 
-        <!-- サイト名 -->
-        <h1 class="logo">MY WEBSITE</h1>
+  <!-- 右側のサイドバー -->
+  <aside id="sidebar" class="sidebar" aria-hidden="true">
 
-        <!-- ページ移動ボタン -->
-        <nav class="navigation">
-            <a href="{{ url_for('home') }}">HOME</a>
-            <a href="{{ url_for('list_page') }}">LIST</a>
-            <a href="{{ url_for('check_page') }}">CHECK</a>
-        </nav>
+    <button
+      id="closeButton"
+      class="close-button"
+      aria-label="メニューを閉じる">
+      ×
+    </button>
 
-        <!-- サイドバーを開くボタン -->
-        <button
-            id="menuButton"
-            class="menu-button"
-            aria-label="メニューを開く"
-            aria-expanded="false">
-            ☰
-        </button>
+    <h2>MENU</h2>
 
-    </header>
+  </aside>
 
-    <!-- 右側のサイドバー -->
-    <aside
-        id="sidebar"
-        class="sidebar"
-        aria-hidden="true">
-
-        <!-- 閉じるボタン -->
-        <button
-            id="closeButton"
-            class="close-button"
-            aria-label="メニューを閉じる">
-            ×
-        </button>
-
-        <h2>MENU</h2>
-
-        <!-- サイドバーの内容は後から追加 -->
-
-    </aside>
 </body>
 </html>
