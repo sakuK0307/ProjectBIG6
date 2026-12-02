@@ -10,6 +10,63 @@
   <!-- アイコン（Material Symbols。Apache License 2.0） -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&icon_names=right_panel_open&display=block">
   <link rel="stylesheet" href="css/common.css">
+  <style>
+    /* 履修下書きと同じ配色を、このひな形に適用する。 */
+    body {
+      --bg: #f5f7fb;
+      --surface: #fff;
+      --line: #e2e8f0;
+      --line-strong: #afc4df;
+      --text: #263248;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #dbeafe;
+      --plan: #ffebc6;
+      --plan-text: #713c0e;
+      --std: #e9edf2;
+      --head: #dce4ef;
+      --group: #edf4ff;
+      --mark-req: #b42318;
+      --mark-dbl: #315e91;
+      --mark-star: #7c3aed;
+      --hl: #d6efe3;
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+    }
+
+    .topbar {
+      gap: 4px;
+      background: #172554;
+      border-color: #172554;
+    }
+
+    .topbar-actions {
+      gap: 4px;
+    }
+
+    .topbar .page-link {
+      color: #fff;
+    }
+
+    .topbar .page-link:hover {
+      background: #334155;
+    }
+
+    .pane {
+      background: var(--bg);
+    }
+
+    :is(.page-link, .pill, .grade-select, .sidebar-toggle, .prog,
+        .prog .badge, .judge-list > li, .judge-list .badge, .toast,
+        .import-dialog, .import-table-wrap, .import-actions button, .plan-add) {
+      border-radius: 4px;
+    }
+
+    :is(.topbar, .sidebar, .import-dialog) :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  </style>
   <!-- ページだけの CSS をここに足す（css/ページ名.css） -->
   <script src="data/course.js" defer></script>
   <script src="js/api.js" defer></script>
