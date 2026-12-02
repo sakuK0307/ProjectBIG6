@@ -1,16 +1,10 @@
-// 成績通知書（試験成績一覧表）・履修登録科目確認通知書の PDF を読み取る
-// PDF はブラウザの中だけで読む（どこにも送らない）。文字の取り出しには pdf.js を使う
-//
-// 使い方：
-//   const result = await PdfImport.read(file, { courses, inCourseType, fallbackType });
-//     fallbackType：PDF にコースが書かれていないとき（1年次は「なし」）に使うコース（"advanced" / "general"）
-//   result = {
-//     kind: "grades" | "registration",  // 試験成績一覧表 / 履修登録科目確認通知書
-//     title, issued, entrance, courseType, // 書類名・発行日・入学年度・コース（読めたものだけ）
-//     rows: [{ pdfName, course, term, score, result, code, note, problem }],
-//   }
-window.PdfImport = (() => {
-  // pdf.js 本体と、日本語フォント用の対応表（cmaps）を同じ場所から読む（cdnjs には cmaps がない）
+// 名城大学の「試験成績一覧表」「履修登録科目確認通知書」の PDF を読み取る（PdfImport）。
+// PDF はブラウザの中だけで読み、どこにも送らない。上部バーの「PDF読込」から、確かめてから取り込む画面も出す。pdf.js は初めて使うときに CDN から読み込む。
+
+const PdfImport = (() => {
+  const { $, esc, TERM_LABEL, COURSE_TYPES, ENTRANCE_YEARS, sortAttempts, showToast } = Utils;
+
+  // ==== PDF を読み取る（画面には触らない） ====
   const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/";
   const PDFJS_URL = PDFJS_BASE + "build/pdf.min.js";
   const WORKER_URL = PDFJS_BASE + "build/pdf.worker.min.js";
@@ -19,8 +13,9 @@ window.PdfImport = (() => {
   const PERIOD = "(前期集中|後期集中|通年集中|前期|後期|通年|集中)";
   const KIND = "(必修|選必|選択|自由)";
 
-  // ---- pdf.js は「PDF読込」を押したときに初めて読み込む ----
   let loading = null;
+
+  // pdf.js を初めて使うときだけ読み込む
   function loadPdfjs() {
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     loading ||= new Promise((resolve, reject) => {
@@ -39,13 +34,11 @@ window.PdfImport = (() => {
     return loading;
   }
 
-  // pdf.js が返す文字は描画した順なので、表の列の順がばらばらになる。
-  // 文字の位置（座標）で「上から下へ行ごと、行の中は左から右へ」並べ直す
+  // ページごとに、同じ高さの文字を 1 行にまとめてテキストにする
   async function extractText(file) {
     const lib = await loadPdfjs();
     const doc = await lib.getDocument({
       data: await file.arrayBuffer(),
-      // 日本語のフォント（CID フォント）の文字を読むための対応表
       cMapUrl: CMAP_URL,
       cMapPacked: true,
       standardFontDataUrl: FONT_URL,
@@ -77,10 +70,9 @@ window.PdfImport = (() => {
     return pages.join("\n");
   }
 
-  // 全角英数・全角スペース・半角カナをそろえ、空白を1つにする
+  // 全角・半角をそろえ、空白を 1 つにする
   const flatten = (t) => t.normalize("NFKC").replace(/\s+/g, " ");
 
-  // 科目名の照合用：「英語コミュニケーション１」と「英語コミュニケーションⅠ」を同じにする
   const ROMAN = [
     ["IV", "4"],
     ["III", "3"],
@@ -88,11 +80,13 @@ window.PdfImport = (() => {
     ["I", "1"],
     ["V", "5"],
   ];
+
+  // 科目名の書き方の違い（Ⅰ と １ など）をそろえて照合に使う
   function normName(s) {
     let t = String(s)
       .normalize("NFKC")
       .replace(/^\[遠\]/, "")
-      .replace(/\*+$/, "") // 後期の履修登録通知書では、前期の科目に * が付く
+      .replace(/\*+$/, "")
       .replace(/[<([].*?[>)\]]/g, "")
       .replace(/[\s・･]/g, "");
     for (const [r, a] of ROMAN) {
@@ -104,24 +98,24 @@ window.PdfImport = (() => {
     return t;
   }
 
-  // 学年＋期間 → "2前" など
+  // 学年と開講期から学期（"2前" など）を決める。通年・集中は標準の学期に合わせる
   function toTerm(grade, period, course) {
     if (!(grade >= 1 && grade <= 4)) return null;
     let half = period.startsWith("前") ? "前" : period.startsWith("後") ? "後" : null;
-    if (!half) half = course?.terms?.[0]?.[1] || "前"; // 通年・集中は標準の学期に合わせる
+    if (!half) half = course?.terms?.[0]?.[1] || "前";
     return `${grade}${half}`;
   }
 
-  // 表題などは1文字ずつ分かれていることがあるので、空白を除いた文字で探す
+  // 書類の上の方から入学年度・コース・学年・発行日を読む
   function readMeta(spaced) {
     const text = spaced.replace(/ /g, "");
     const meta = {};
-    // 日付は空白を除くと隣の数字とつながるので、空白ありの文字で探す
+
     const issued = spaced.match(/(20\d\d)\/ ?(\d{1,2})\/ ?(\d{1,2})(?!\d)/);
     if (issued) meta.issued = `${issued[1]}-${issued[2].padStart(2, "0")}-${issued[3].padStart(2, "0")}`;
     const ent = text.match(/入学年月日 ?: ?(20\d\d)/) || text.match(/適用カリキュラム年度 ?: ?(20\d\d)/);
     if (ent) meta.entrance = Number(ent[1]);
-    // 「コース・専修：情報工学先進プロジェクトコース」。1年次は「なし」
+
     const course = text.match(/コース・専修:(なし|[^:]*?コース)/);
     if (course) meta.courseType = /先進/.test(course[1]) ? "advanced" : /総合/.test(course[1]) ? "general" : null;
     const grade = text.match(/年次 ?: ?(\d)年次/);
@@ -129,6 +123,7 @@ window.PdfImport = (() => {
     return meta;
   }
 
+  // 成績の欄から点数を読む（「履修中」は予定 = null）
   function scoreOf(token) {
     if (/^\d{1,3}$/.test(token)) return { score: Math.min(100, Number(token)), result: token };
     if (token === "履修") return { score: null, result: "履修中" };
@@ -136,13 +131,12 @@ window.PdfImport = (() => {
     return { score: null, result: token, problem: `点数「${token}」を読み取れませんでした` };
   }
 
-  // ---- 試験成績一覧表：「科目名 担当教員 単位 年度 区分 期間 点数」の行 ----
+  // 試験成績一覧表の行を読む
   function parseGrades(text, meta, find) {
     const re = new RegExp(`(\\d+\\.\\d) (20\\d\\d) ${KIND} ${PERIOD} (\\S+)`, "g");
     const rows = [];
     let m;
     while ((m = re.exec(text))) {
-      // 単位の前にある語のうち、科目表にある名前を科目名とみなす（そのあとは担当教員）
       const before = text
         .slice(Math.max(0, m.index - 120), m.index)
         .trim()
@@ -175,7 +169,7 @@ window.PdfImport = (() => {
     return rows;
   }
 
-  // ---- 履修登録科目確認通知書：「講義コード 期間 区分 単位 科目名」の行（点数はない＝予定） ----
+  // 履修登録科目確認通知書の行を読む
   function parseRegistration(text, meta, find) {
     const yearMatch = text.replace(/ /g, "").match(/(20\d\d)年度履修登録科目確認通知書/);
     const year = yearMatch ? Number(yearMatch[1]) : null;
@@ -184,7 +178,7 @@ window.PdfImport = (() => {
     const seen = new Set();
     let m;
     while ((m = re.exec(text))) {
-      if (seen.has(m[1])) continue; // 2コマ続きの授業は2行出るので1つにする
+      if (seen.has(m[1])) continue;
       seen.add(m[1]);
       const course = find(m[5]);
       const grade = year && meta.entrance ? year - meta.entrance + 1 : meta.grade;
@@ -205,14 +199,13 @@ window.PdfImport = (() => {
     return rows;
   }
 
-  // text：PDF から取り出した文字。courses：科目の一覧。inCourseType(course, type)：そのコースの科目か
+  // 書類の種類を見分けて、科目データと照合した行の一覧を返す
   function parseText(rawText, { courses, inCourseType, fallbackType = null }) {
     const text = flatten(rawText);
     const meta = readMeta(text);
-    // 創造的思考法などはコースで別の科目になるので、どちらのコースの科目に当てるかを決める。
-    // PDF にコースがなければ（1年次）、画面で選んでいるコースを使う
+
     const type = meta.courseType || fallbackType;
-    // コースが分かれば、そのコースの科目を優先して照らし合わせる
+
     const index = new Map();
     const ordered = type ? [...courses.filter((c) => inCourseType(c, type)), ...courses] : courses;
     for (const c of ordered) {
@@ -235,10 +228,138 @@ window.PdfImport = (() => {
     return { kind, title, ...meta, rows };
   }
 
+  // PDF ファイルを読み取って結果を返す
   async function read(file, opts) {
     const text = await extractText(file);
     return parseText(text, opts);
   }
 
-  return { read, parseText, normName };
+  // ==== 読み取り結果を確かめてから取り込む画面（<dialog id="importDialog"> は各ページの共通部分にある） ====
+  const state = Store.state;
+  const importDialog = $("importDialog");
+  const importBody = $("importBody");
+
+  let importResult = null;
+
+  // 上部バーの「PDF読込」に、操作されたときの処理を付ける（Header.init() から呼ばれる）
+  function init() {
+    $("pdfImportBtn").addEventListener("click", () => $("pdfInput").click());
+    $("pdfInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      importBody.innerHTML = `<h2 id="importTitle">PDF を読み取っています…</h2><p class="import-meta">${esc(file.name)}</p>`;
+
+      importDialog.showModal();
+      try {
+        importResult = await read(file, {
+          courses: Store.data.courses,
+          inCourseType: Store.inCourseType,
+          fallbackType: state.courseType,
+        });
+        renderImport();
+      } catch (err) {
+        importBody.innerHTML = `<h2 id="importTitle">読み取れませんでした</h2>
+          <p class="import-meta">${esc(err.message || String(err))}</p>
+          <div class="import-actions"><button value="cancel">閉じる</button></div>`;
+      }
+    });
+    importBody.addEventListener("submit", (e) => {
+      if (e.submitter?.value === "apply" && importResult) applyImport();
+      importResult = null;
+    });
+  }
+
+  // PDF の読み取り結果と「取り込む」ボタンを出す
+  function renderImport() {
+    const r = importResult;
+
+    if (!r.kind || !r.rows.length) {
+      importBody.innerHTML = `<h2 id="importTitle">取り込める内容が見つかりませんでした</h2>
+        <p class="import-meta">名城大学の「試験成績一覧表」または「履修登録科目確認通知書」の PDF を選んでください。</p>
+        <div class="import-actions"><button value="cancel">閉じる</button></div>`;
+      return;
+    }
+    const meta = [
+      r.issued && `発行日 ${r.issued}`,
+      r.entrance && `${r.entrance}年度入学`,
+      r.courseType && COURSE_TYPES[r.courseType],
+    ]
+      .filter(Boolean)
+      .join("・");
+
+    const changeMeta =
+      (r.entrance && r.entrance !== state.entrance) || (r.courseType && r.courseType !== state.courseType);
+
+    const ok = r.rows.filter((x) => !x.problem).length;
+
+    importBody.innerHTML = `
+      <h2 id="importTitle">${esc(r.title)}の読み取り結果</h2>
+      <p class="import-meta">${esc(meta)} ／ ${r.rows.length}行のうち ${ok}行を取り込めます</p>
+      <p class="import-meta">${
+        r.kind === "grades"
+          ? "点数のある科目は、その学期の点数として入れます（同じ学期の回があれば上書き）。「履修中」は予定として入れます。"
+          : "登録した科目を、その学期の予定として入れます（点数が入っている回はそのまま）。"
+      }</p>
+      ${
+        changeMeta
+          ? `<label class="import-check"><input type="checkbox" id="importMeta" checked>
+        入学年度とコースを PDF に合わせる（今：${state.entrance}年度入学・${COURSE_TYPES[state.courseType]}）</label>`
+          : ""
+      }
+      <div class="import-table-wrap"><table class="import-table">
+        <thead><tr><th></th><th>PDF の科目名</th><th>このアプリの科目</th><th>学期</th><th>結果</th></tr></thead>
+        <tbody>${r.rows
+          .map(
+            (x, i) => `
+          <tr class="${x.problem ? "is-ng" : ""}">
+            <td><input type="checkbox" data-row="${i}" ${x.problem ? "disabled" : "checked"} aria-label="${esc(x.pdfName)}を取り込む"></td>
+            <td>${esc(x.pdfName)}</td>
+            <td>${x.course ? esc(x.course.name) : "—"}</td>
+            <td>${x.term ? TERM_LABEL(x.term) : "—"}</td>
+            <td>${esc(x.problem || x.note || (x.score != null ? `${x.score}点` : x.result))}</td>
+          </tr>`,
+          )
+          .join("")}</tbody>
+      </table></div>
+      <div class="import-actions">
+        <button value="cancel">やめる</button>
+        <button value="apply" class="primary" id="importApply">取り込む</button>
+      </div>`;
+  }
+
+  // チェックした行を履修計画に入れて保存する
+  function applyImport() {
+    const r = importResult;
+
+    if ($("importMeta")?.checked) {
+      if (r.entrance && ENTRANCE_YEARS.includes(r.entrance)) state.entrance = r.entrance;
+      if (r.courseType) state.courseType = r.courseType;
+    }
+    let count = 0;
+    importBody.querySelectorAll("input[data-row]:checked").forEach((box) => {
+      const x = r.rows[Number(box.dataset.row)];
+      if (!x || x.problem) return;
+
+      const p = (state.plan[x.course.id] ||= { attempts: [] });
+      const same = p.attempts.find((a) => a.term === x.term);
+
+      if (r.kind === "grades") {
+        if (same) {
+          if (x.score != null) same.score = x.score;
+        } else p.attempts.push({ term: x.term, score: x.score });
+      } else if (!same) {
+        p.attempts.push({ term: x.term, score: null });
+      }
+
+      if (x.code) p.code = x.code;
+      sortAttempts(p.attempts);
+      count++;
+    });
+    // 保存して、ページ・上部バー・サイドバーに知らせる
+    Store.change({});
+    showToast(`${count}科目を取り込みました`);
+  }
+
+  return { read, init };
 })();

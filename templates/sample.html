@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ProjectBIG6 | サンプル</title>
+  <!-- アイコン（Material Symbols。Apache License 2.0） -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&icon_names=right_panel_open&display=block">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/sample.css">
+  <script src="data/course.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/utils.js" defer></script>
+  <script src="js/store.js" defer></script>
+  <script src="js/header.js" defer></script>
+  <script src="js/sidebar.js" defer></script>
+  <script src="js/pdf-import.js" defer></script>
+  <script src="js/sample.js" defer></script>
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- ==== 共通ここから：上部バー・卒業判定サイドバー・知らせ・PDF の取り込みの窓 ==== -->
+    <header class="topbar">
+      <nav class="page-nav">
+        <a class="page-link" href="list.html">履修リスト</a>
+        <a class="page-link" href="sample.html">サンプル</a>
+      </nav>
+      <div class="topbar-actions">
+        <button class="pill" id="pdfImportBtn" title="成績通知書・履修登録科目確認通知書の PDF を読み取る">PDF読込</button>
+        <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden>
+        <select class="grade-select" id="entranceYear" aria-label="入学年度"></select>
+        <select class="grade-select" id="courseType" aria-label="コース"></select>
+        <button class="sidebar-toggle" id="sidebarToggle" aria-controls="sidebar" aria-expanded="false" title="卒業判定を表示">
+          <span class="material-symbols-outlined" aria-hidden="true">right_panel_open</span>
+        </button>
+      </div>
+    </header>
+
+    <aside class="sidebar" id="sidebar" hidden aria-label="卒業判定">
+      <div class="sidebar-head">
+        <h2>卒業判定 <small id="sidebarCourse"></small></h2>
+        <button class="sidebar-close" id="sidebarClose" aria-label="閉じる">×</button>
+      </div>
+      <label class="sidebar-term">履修予定を含める範囲 <select class="grade-select" id="sidebarTerm"></select> まで</label>
+      <p class="sidebar-total" id="sidebarTotal"></p>
+      <div class="gpa-box" id="gpaBox"></div>
+      <table class="year-table" id="yearTable"></table>
+      <div id="progList"></div>
+      <h3 class="judge-head">進級・卒業の判定</h3>
+      <ul class="judge-list" id="judgeList"></ul>
+      <p class="sidebar-note">※ 60点以上の科目と、選んだ学期までの予定（点数未入力）を数えます。59点以下は数えません</p>
+    </aside>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+    <dialog class="import-dialog" id="importDialog" aria-labelledby="importTitle">
+      <form method="dialog" class="import-body" id="importBody"></form>
+    </dialog>
+    <!-- ==== 共通ここまで ==== -->
+
+    <main class="pane sp-pane">
+      <h1>サンプル：共通の部品の使い方</h1>
+      <p class="sp-lead">新しいページを作るときの見本です。左が <code>js/sample.js</code> に書いてあるコード、右がそのコードを今動かした結果です。
+        右上の入学年度・コースや、サイドバーを変えると、右側の結果も変わります。くわしい説明は <code>docs/Common.md</code>。</p>
+
+      <section class="sp-sec">
+        <h2>1. ページの形（js/common.js をコピーして作る）</h2>
+        <p>ページの JS は、この形で始めます。<code>render</code> は「ページを描く関数」で、データが変わるたびに呼ばれます。</p>
+        <div class="sp-row">
+<pre class="sp-code">(async () =&gt; {
+  const { $, esc, TERM_LABEL } = Utils; // 使う道具だけ取り出す
+
+  await Store.init(render); // 科目データと計画を読み込む
+  Header.init();            // 上部バー
+  Sidebar.init();           // 卒業判定サイドバー
+  const state = Store.state;
+
+  function render() {
+    // state を見てページを描く
+    Sidebar.refresh(); // 最後に呼ぶ
+  }
+  render();
+})();</pre>
+          <div class="sp-out" id="spRender"></div>
+        </div>
+      </section>
+
+      <section class="sp-sec">
+        <h2>2. 今の状態を見る：Store.state</h2>
+        <p>入学年度・コース・予定を含める範囲・履修計画（plan）が入っています。どのページでも同じものです。</p>
+        <div class="sp-row">
+<pre class="sp-code">state.entrance    // 入学年度（例 2025）
+state.courseType  // "advanced" か "general"
+state.planUntil   // 予定を含める範囲（例 "4後"）
+state.plan        // 科目 ID → { attempts: [{ term, score }] }
+                  // score が null の回は「予定」</pre>
+          <div class="sp-out" id="spState"></div>
+        </div>
+      </section>
+
+      <section class="sp-sec">
+        <h2>3. 科目を調べる：Store.byId・Store.context()</h2>
+        <p>科目を選ぶと、右に科目のデータが出ます。<code>Store.context()</code> は「今のコース・入学年度で判定するための材料」です。</p>
+        <label class="sp-pick">科目 <select id="spCourse"></select></label>
+        <div class="sp-row">
+<pre class="sp-code">const ctx = Store.context();
+ctx.courses          // 今のコースの科目の一覧
+ctx.isCounted(c)     // 卒業要件に数える科目か
+
+const c = Store.byId.get(id); // ID から科目を取り出す
+c.name, c.credits, c.kind     // 名前・単位・区分
+c.terms                       // 標準の学期（例 ["1前"]）
+c.offers                      // 開講クラス（曜日・時限・教員）</pre>
+          <div class="sp-out" id="spCourseOut"></div>
+        </div>
+      </section>
+
+      <section class="sp-sec">
+        <h2>4. 修得・予定・不可を調べる：Utils.summaryOf</h2>
+        <p>上で選んだ科目の、計画の中身と「まとめ」です。60 点以上の回があれば修得です。</p>
+        <div class="sp-row">
+<pre class="sp-code">const p = state.plan[c.id];   // その科目の計画（なければ undefined）
+const s = summaryOf(p);
+s.earned    // 修得したか
+s.planned   // 予定の回があるか
+s.best      // 一番よい点数
+s.status    // { key: "is-pass", label: "修得" } など
+s.canRetake // 再履修できるか（最後の回が不可）</pre>
+          <div class="sp-out" id="spSummary"></div>
+        </div>
+      </section>
+
+      <section class="sp-sec">
+        <h2>5. 計画を変える：state.plan → Store.save() → render()</h2>
+        <p>上で選んだ科目に、回を足したり消したりします。変えたら保存して描き直します。サイドバーを開いておくと、判定が変わるのが見えます。</p>
+        <div class="sp-controls">
+          <label>学期 <select id="spTerm"></select></label>
+          <label>点数 <input id="spScore" type="number" min="0" max="100" placeholder="空なら予定"></label>
+          <button type="button" class="pill" id="spAdd">この回を入れる</button>
+          <button type="button" class="pill" id="spRemove">この科目の計画を消す</button>
+        </div>
+        <div class="sp-row">
+<pre class="sp-code">const p = (state.plan[c.id] ||= { attempts: [] });
+p.attempts = p.attempts.filter((a) =&gt; a.term !== term);
+p.attempts.push({ term, score });
+sortAttempts(p.attempts);  // 学期の順に並べる
+
+// 消すとき
+delete state.plan[c.id];
+
+Store.save();   // 保存する（ほかのタブにも届く）
+render();       // このページとサイドバーを描き直す
+showToast("入れました");</pre>
+          <div class="sp-out" id="spPlanOut"></div>
+        </div>
+      </section>
+
+      <section class="sp-sec">
+        <h2>6. 設定を変える：Store.change()</h2>
+        <p>入学年度・コース・予定の範囲を変えるときは <code>Store.change</code> を使います。保存して、上部バー・サイドバー・ページを全部描き直します。</p>
+        <div class="sp-controls">
+          <button type="button" class="pill" id="spCourseType">コースを切り替える</button>
+          <button type="button" class="pill" id="spUntil">予定の範囲を 2年後期 にする</button>
+        </div>
+        <div class="sp-row">
+<pre class="sp-code">Store.change({ courseType: "general" });
+Store.change({ planUntil: "2後" });
+// → 保存 → render() が呼ばれる（1. の回数が増える）
+// 上部バーの選択欄・サイドバーの選択欄もそろう</pre>
+          <div class="sp-out" id="spChangeOut"></div>
+        </div>
+      </section>
+
+      <section class="sp-sec">
+        <h2>7. Utils の道具</h2>
+        <p>左の式を、今ここで動かした結果です。<code>const { … } = Utils;</code> で取り出して使います。</p>
+        <table class="sp-table" id="spUtils"></table>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
