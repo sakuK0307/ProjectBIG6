@@ -77,13 +77,17 @@ class Weekday(IntEnum):
 # 隔週区分
 # ========================================
 class Parity(IntEnum):
-    """隔週の種類"""
+    """隔週の種類。A/Bは時間割データの隔週区分。"""
     NONE = 0  
     """毎週"""
     ODD = 1   # 奇数週
     """奇数週"""
     EVEN = 2  # 偶数週
     """偶数週"""
+    A = 3
+    """隔週A"""
+    B = 4
+    """隔週B"""
 
 class CurriculumArea(Enum):
     """科目の部門"""
@@ -91,3 +95,5 @@ class CurriculumArea(Enum):
     """総合基礎部門"""
     PROFESSIONAL_EDUCATION = "professional_education"
     """専門教育部門"""
+    OTHER_FACULTY = "other_faculty"
+    """他学部"""
