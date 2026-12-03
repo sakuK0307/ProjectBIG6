@@ -51,10 +51,22 @@ Object.assign(state, readSavedPlan(saved, new Set(byId.keys())));
 $("listProfile").textContent = `${ENTRANCE}年度入学・${COURSE_TYPES[COURSE_TYPE]}`;
 
 // 計画を丸ごとサーバーに保存する（入学年度とコースは固定の値を送る。待たずに次の操作ができる。失敗したら知らせる）
-const save = () =>
-  ListApi.savePlan({ ...state, entrance: ENTRANCE, courseType: COURSE_TYPE }).catch((e) =>
-    showToast(`保存できませんでした：${e.message}`),
-  );
+// 保存は 1 つずつ順番に送る。続けて変えても、前の保存が終わってから次を送るので、
+// 古い内容があとから届いて最後の変更を消すことはない。
+// 待っている間に何度変えても、次に送るのは 1 回だけ（送る直前の、いちばん新しい内容）。
+let saving = Promise.resolve(); // いま送っている保存（終わったら次を送る）
+let waiting = false; // 次の保存がもう順番待ちに入っているか
+function save() {
+  if (waiting) return saving; // 順番待ちの保存が、送るときに新しい内容を持っていく
+  waiting = true;
+  saving = saving.then(() => {
+    waiting = false;
+    return ListApi.savePlan({ ...state, entrance: ENTRANCE, courseType: COURSE_TYPE }).catch((e) =>
+      showToast(`保存できませんでした：${e.message}`),
+    );
+  });
+  return saving;
+}
 
 // 判定するための材料
 const context = () =>
