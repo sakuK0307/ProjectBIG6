@@ -18,16 +18,17 @@ COURSE_TYPES = tuple(course.value for course in CourseType)
 
 
 
-@app.get("/css/<path:filename>")
-def page_css(filename):
-    css_dir = Path(__file__).resolve().parent / "templates" / "css"
-    return send_from_directory(css_dir, filename)
+# CSS・JS は static/ に移したので、Flask の /static/... で配信される。templates/css・templates/js はもうない
+# @app.get("/css/<path:filename>")
+# def page_css(filename):
+#     css_dir = Path(__file__).resolve().parent / "templates" / "css"
+#     return send_from_directory(css_dir, filename)
 
 
-@app.get("/js/<path:filename>")
-def page_js(filename):
-    js_dir = Path(__file__).resolve().parent / "templates" / "js"
-    return send_from_directory(js_dir, filename)
+# @app.get("/js/<path:filename>")
+# def page_js(filename):
+#     js_dir = Path(__file__).resolve().parent / "templates" / "js"
+#     return send_from_directory(js_dir, filename)
 
 # HOME画面
 @app.route("/")

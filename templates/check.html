@@ -1,0 +1,205 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ProjectBIG6 | 卒業判定</title>
+  
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='style.css') }}">
+
+<link rel="stylesheet"
+      href="{{ url_for('static', filename='header.css') }}">
+
+<style>
+  @view-transition {
+    navigation: auto;
+  }
+
+  ::view-transition-group(*) {
+    animation-duration: 160ms;
+    animation-timing-function: ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    ::view-transition {
+      display: none;
+    }
+  }
+
+  .timetable-header {
+    view-transition-name: project-header;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 4px 16px;
+    margin-bottom: 0;
+    padding: 8px max(24px, calc((100% - 1392px) / 2));
+    font-family: system-ui, sans-serif;
+    line-height: 1.4;
+  }
+
+  .timetable-header .logo {
+    justify-self: start;
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .timetable-header .navigation {
+    gap: 4px;
+    margin: 0;
+  }
+
+  .timetable-header .navigation a,
+  .timetable-header .menu-button {
+    display: inline-grid;
+    min-height: 44px;
+    place-items: center;
+    border-radius: 4px;
+  }
+
+  .timetable-header .navigation a {
+    position: relative;
+    padding: 8px 12px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .timetable-header .navigation a[aria-current="page"] {
+    background: #24366a;
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .timetable-header .navigation a[aria-current="page"]::after {
+    position: absolute;
+    inset: auto 12px 3px;
+    height: 2px;
+    border-radius: 4px;
+    background: #93c5fd;
+    content: "";
+  }
+
+  .timetable-header .menu-button {
+    display: inline-flex;
+    justify-self: end;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    border: 1px solid #7787aa;
+    font-size: 14px;
+  }
+
+  .timetable-header .menu-button span {
+    font-size: 18px;
+  }
+
+  .timetable-header .menu-button:hover,
+  .timetable-header .menu-button[aria-expanded="true"] {
+    background: #334155;
+  }
+
+  .timetable-header :is(a, button):focus-visible {
+    outline: 2px solid #bfdbfe;
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 600px) {
+    .timetable-header {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: 8px 12px 4px;
+    }
+
+    .timetable-header .navigation {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding-top: 4px;
+      border-top: 1px solid #3b4d7c;
+    }
+
+    .timetable-header .navigation a {
+      padding-inline: 4px;
+    }
+  }
+</style>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='css/check.css') }}">
+
+<script src="{{ url_for('static', filename='src/main.js') }}" defer></script>
+<script type="module" src="{{ url_for('static', filename='js/check.js') }}"></script>
+
+</head>
+<body>
+
+  <!-- ヘッダー -->
+  <header class="header timetable-header">
+
+    <a class="logo" href="{{ url_for('home') }}">ProjectBIG6</a>
+
+    <nav class="navigation" aria-label="ページ移動">
+      <a href="{{ url_for('home') }}">履修下書き</a>
+      <a href="{{ url_for('list_page') }}">履修リスト</a>
+      <a href="{{ url_for('check_page') }}" aria-current="page">卒業判定</a>
+    </nav>
+
+    <button
+      type="button"
+      id="menuButton"
+      class="menu-button"
+      aria-controls="sidebar"
+      aria-expanded="false">
+      <span aria-hidden="true">☰</span> メニュー
+    </button>
+
+  </header>
+
+
+  <!-- メイン画面 -->
+  <main class="container check-page">
+    <header>
+      <h1>卒業判定</h1>
+      <p>修得した科目と、点数を入れていない予定の科目で判定します</p>
+      <p id="checkProfile"></p>
+    </header>
+
+    <!-- 大事な数字 3 つ -->
+    <div class="check-stats" id="checkSummary" role="status">読み込み中…</div>
+
+    <section class="check-section" aria-labelledby="judgeHead">
+      <h2 id="judgeHead">進級・卒業の判定</h2>
+      <div class="check-judges" id="judgeCards"></div>
+    </section>
+
+    <section class="check-section" aria-labelledby="programHead">
+      <h2 id="programHead">プログラムごとの修了要件</h2>
+      <p class="check-lead">どれか 1 つのプログラムの 9 項目がすべてそろうと卒業できます。プログラムを押すと、下に中身が出ます。</p>
+      <div class="check-tabs" id="programTabs"></div>
+      <div class="requirements-card check-detail" id="programDetail" aria-live="polite"></div>
+    </section>
+    <section class="check-section" aria-labelledby="gradeHead">
+      <h2 id="gradeHead">成績</h2>
+      <p class="check-lead">1年前期〜4年後期を出します。点数が入っていない学期は「-」です。</p>
+      <div id="gradeTables"></div>
+      <div class="check-charts" id="gradeCharts"></div>
+    </section>
+  </main>
+
+  <!-- 右側のサイドバー -->
+  <aside id="sidebar" class="sidebar" aria-hidden="true">
+
+    <button
+      id="closeButton"
+      class="close-button"
+      aria-label="メニューを閉じる">
+      ×
+    </button>
+
+    <h2>MENU</h2>
+
+  </aside>
+</body>
+</html>

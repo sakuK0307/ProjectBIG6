@@ -4,10 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ProjectBIG6 | 履修リスト</title>
-  <!-- アイコン（Material Symbols。Apache License 2.0） -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20,400,0,0&icon_names=right_panel_open&display=block">
-  <link rel="stylesheet" href="css/common.css">
-  <link rel="stylesheet" href="css/list.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/list.css') }}">
   <style>
     @view-transition {
       navigation: auto;
@@ -22,10 +19,6 @@
       ::view-transition {
         display: none;
       }
-    }
-
-    .app {
-      grid-template-rows: auto auto minmax(0, 1fr);
     }
 
     .project-header {
@@ -115,19 +108,6 @@
       outline-offset: 2px;
     }
 
-    @media (min-width: 900px) {
-      .app > .sidebar {
-        position: relative;
-        inset: auto;
-        grid-area: 3 / 1;
-        justify-self: end;
-      }
-
-      .app > .pane-list {
-        grid-area: 3 / 1;
-      }
-    }
-
     @media (max-width: 600px) {
       .project-header {
         grid-template-columns: minmax(0, 1fr) auto;
@@ -148,86 +128,54 @@
       }
     }
   </style>
-  <script src="data/course.js" defer></script>
-  <script src="js/api.js" defer></script>
-  <script src="js/utils.js" defer></script>
-  <script src="js/store.js" defer></script>
-  <script src="js/header.js" defer></script>
-  <script src="js/sidebar.js" defer></script>
-  <script src="js/pdf-import.js" defer></script>
-  <script src="js/list.js" defer></script>
+  <script type="module" src="{{ url_for('static', filename='js/list.js') }}"></script>
+  <!-- ☰ メニューの開け閉めは、ほかのページと同じ main.js で行う -->
+  <script src="{{ url_for('static', filename='src/main.js') }}" defer></script>
 </head>
 <body>
   <div class="app" id="app">
     <header class="project-header">
-      <a class="project-brand" href="/">ProjectBIG6</a>
+      <a class="project-brand" href="{{ url_for('home') }}">ProjectBIG6</a>
       <nav class="project-nav" aria-label="ページ移動">
-        <a href="/">履修下書き</a>
-        <a href="list.html" aria-current="page">履修リスト</a>
-        <a href="/check">卒業判定</a>
+        <a href="{{ url_for('home') }}">履修下書き</a>
+        <a href="{{ url_for('list_page') }}" aria-current="page">履修リスト</a>
+        <a href="{{ url_for('check_page') }}">卒業判定</a>
       </nav>
-      <button type="button" class="project-menu" id="projectMenu" aria-controls="sidebar" aria-expanded="false">
+      <button type="button" class="project-menu" id="menuButton" aria-controls="sidebar" aria-expanded="false">
         <span aria-hidden="true">☰</span> メニュー
       </button>
     </header>
 
-    <!-- ==== 共通ここから：上部バー・卒業判定サイドバー・知らせ・PDF の取り込みの窓 ==== -->
-    <header class="topbar">
-      <nav class="page-nav">
-        <a class="page-link" href="list.html">履修リスト</a>
-        <a class="page-link" href="sample.html">サンプル</a>
-      </nav>
-      <div class="topbar-actions">
-        <button class="pill" id="pdfImportBtn" title="成績通知書・履修登録科目確認通知書の PDF を読み取る">PDF読込</button>
-        <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden>
-        <select class="grade-select" id="entranceYear" aria-label="入学年度"></select>
-        <select class="grade-select" id="courseType" aria-label="コース"></select>
-        <button class="sidebar-toggle" id="sidebarToggle" aria-controls="sidebar" aria-expanded="false" title="卒業判定を表示">
-          <span class="material-symbols-outlined" aria-hidden="true">right_panel_open</span>
-        </button>
-      </div>
-    </header>
-
-    <aside class="sidebar" id="sidebar" hidden aria-label="卒業判定">
-      <div class="sidebar-head">
-        <h2>卒業判定 <small id="sidebarCourse"></small></h2>
-        <button class="sidebar-close" id="sidebarClose" aria-label="閉じる">×</button>
-      </div>
-      <label class="sidebar-term">履修予定を含める範囲 <select class="grade-select" id="sidebarTerm"></select> まで</label>
-      <p class="sidebar-total" id="sidebarTotal"></p>
-      <div class="gpa-box" id="gpaBox"></div>
-      <table class="year-table" id="yearTable"></table>
-      <div id="progList"></div>
-      <h3 class="judge-head">進級・卒業の判定</h3>
-      <ul class="judge-list" id="judgeList"></ul>
-      <p class="sidebar-note">※ 60点以上の科目と、選んだ学期までの予定（点数未入力）を数えます。59点以下は数えません</p>
-    </aside>
-
+    <!-- 画面の下に出す短い知らせ -->
     <div class="toast" id="toast" role="status" hidden></div>
+
+    <!-- PDF の読み取り結果を確かめてから取り込む窓 -->
     <dialog class="import-dialog" id="importDialog" aria-labelledby="importTitle">
       <form method="dialog" class="import-body" id="importBody"></form>
     </dialog>
-    <!-- ==== 共通ここまで ==== -->
 
-    <main class="pane pane-list">
-      <div class="list-scroll" id="sheetScroll">
+    <main class="list-page">
+      <header class="page-head">
+        <h1>履修リスト</h1>
+        <p>科目ごとに、履修する学期と点数を入れましょう</p>
+        <p id="listProfile" role="status"></p>
+        <div class="page-tools">
+          <button type="button" class="pdf-btn" id="pdfImportBtn">PDF から読み込む</button>
+          <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden>
+          <small>試験成績一覧表（PDF はこのブラウザの中だけで読み、どこにも送りません）</small>
+        </div>
+      </header>
+      <div>
         <div class="course-list" id="sheetBody"></div>
       </div>
     </main>
   </div>
 
-  <div class="popover" id="popover" hidden></div>
-  <script>
-    {
-      const menu = document.getElementById("projectMenu");
-      const sidebarToggle = document.getElementById("sidebarToggle");
-      menu.addEventListener("click", () => sidebarToggle.click());
 
-      // 下段のボタンやサイドバーから閉じたときも、上段に開閉状態を反映する。
-      new MutationObserver(() => {
-        menu.setAttribute("aria-expanded", sidebarToggle.getAttribute("aria-expanded"));
-      }).observe(sidebarToggle, { attributeFilter: ["aria-expanded"] });
-    }
-  </script>
+  <!-- 右側のサイドバー（ほかのページと同じ） -->
+  <aside id="sidebar" class="sidebar" aria-hidden="true">
+    <button id="closeButton" class="close-button" aria-label="メニューを閉じる">×</button>
+    <h2>MENU</h2>
+  </aside>
 </body>
 </html>
