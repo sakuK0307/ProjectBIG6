@@ -231,3 +231,6 @@ back/csv_data/*.csv
 
 # データベース
 *.db
+
+# macOS
+.DS_Store
