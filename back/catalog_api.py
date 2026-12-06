@@ -57,6 +57,7 @@ def get_subjects():
                 "credits": credit.credits,
                 "kind": credit.kind,
                 "dept": credit.dept,
+                "group": subject.group_name,
                 "stdTerm": terms_by_entrance.get(str(entrance), subject.std_term),
                 "categories": categories[subject.id],
                 "marks": {},
@@ -113,12 +114,14 @@ def get_lectures():
             if slot is not None:
                 periods_by_day[slot.weekday].update(range(slot.period_from, slot.period_to + 1))
 
+        halves = ("前", "後") if lecture.semester == "通年" else (lecture.semester[0],)
         result = {
             "code": lecture.code,
             "subjectId": lecture.subject_id,
             "subjectName": subject_name,
             "credits": credits,
             "semester": lecture.semester,
+            "terms": [f"{lecture.grade}{half}" for half in halves],
             "weekday": None,
             "periods": [],
             "className": lecture.class_name,
