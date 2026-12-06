@@ -4,12 +4,14 @@ from pathlib import Path
 from flask import Flask, jsonify, render_template, request, send_from_directory
 from sqlalchemy.dialects.sqlite import insert
 
+from back.catalog_api import catalog_api
 from back.db import db, init_db
 from back.enums import CourseType
 from back.models.model import LocalPlan
 
 app = Flask(__name__)
 init_db(app)
+app.register_blueprint(catalog_api)
 
 LOCAL_PLAN_ID = 1
 TERMS = ("1前", "1後", "2前", "2後", "3前", "3後", "4前", "4後")
