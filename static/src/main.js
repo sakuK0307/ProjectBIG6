@@ -1,8 +1,9 @@
 import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { ListApi } from "../js/list-api.js";
+import { setupPdfImport } from "../js/pdf-import-ui.js";
 import { COURSE_TYPES, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
-import { loadRequirements, updateDraftRequirements } from "./graduation-requirements.js";
+import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
 
@@ -181,7 +182,20 @@ if (timetable) {
 
   termSelect.addEventListener("change", renderTerm);
   classSelect.addEventListener("change", renderTerm);
-  loadTimetable();
+  const timetableReady = loadTimetable();
+  setupPdfImport({
+    async refresh() {
+      await timetableReady;
+      enrollments = await Api.getEnrollments();
+      if (!termSelect.disabled) renderTerm();
+      updateSavedRequirements(enrollments);
+    },
+    notify(message) {
+      const pdfStatus = document.getElementById("pdfImportStatus");
+      pdfStatus.textContent = message;
+      pdfStatus.hidden = false;
+    },
+  });
 
   function registeredSubjects() {
     const subjects = new Set();

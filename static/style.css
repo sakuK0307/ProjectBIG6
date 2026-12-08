@@ -357,25 +357,14 @@ button.cell:focus-visible {
   min-width: 0;
 }
 
-.draft-page {
-  --sidebar-width: min(340px, 90vw);
-}
-
-.draft-page .draft-sidebar {
-  top: var(--header-h, 60px);
-  height: calc(100dvh - var(--header-h, 60px));
-  padding: 8px 16px 24px;
-  overflow-y: auto;
-}
-
-.draft-sidebar .requirements-card {
+#sidebar #draft-requirements {
   padding: 0;
   box-shadow: none;
 }
 
 @media (max-width: 768px), (pointer: coarse) {
   .draft-page #menuButton,
-  .draft-page .draft-sidebar {
+  .draft-page #sidebar {
     display: none;
   }
 }

@@ -2,7 +2,7 @@
   全ページ共通の土台：ヘッダー（ページのリンク・今の設定と ✎・☰）・設定の窓・☰ メニュー（卒業要件カード）。
   見た目は static/css/base.css、メニューの動きは static/js/base.js、設定の動きは static/js/settings.js、
   カードの動きは static/js/requirements-card.js。
-  使っているページ：list.html・check.html。
+  使っているページ：index.html・list.html・check.html。
   index.html・main.js から変えたところは docs/他の人のコードからの変更点.md に書いてある。
 
   使い方（各ページ）：
@@ -44,7 +44,7 @@
   {# ページごとの CSS・JS #}
   {% block head %}{% endblock %}
 </head>
-<body>
+<body{% block body_class_attribute %}{% endblock %}>
 
   {# ==== ヘッダー ==== #}
   {% set pages = [
@@ -52,6 +52,7 @@
     ("list_page", "/list", "履修リスト"),
     ("check_page", "/check", "卒業判定"),
   ] %}
+  {% set has_pdf_import = request.endpoint in ("home", "list_page", "list_page_a", "check_page") %}
   <header class="header timetable-header">
     <a class="logo" href="/">ProjectBIG6</a>
 
@@ -67,7 +68,7 @@
       <button type="button" id="settingsButton" class="settings-button" aria-haspopup="dialog" aria-label="設定を開く" title="設定">
         <span aria-hidden="true">⚙</span>
       </button>
-      {% if request.endpoint in ("list_page", "list_page_a", "check_page") %}
+      {% if has_pdf_import %}
       <button type="button" class="header-pdf-button" id="pdfImportBtn"
         aria-label="PDF から読み込む" title="試験成績一覧表・履修登録確認通知書を読み込む">PDF</button>
       <input type="file" id="pdfInput" accept="application/pdf,.pdf" hidden>
@@ -130,7 +131,7 @@
     </form>
   </dialog>
 
-  {% if request.endpoint in ("list_page", "list_page_a", "check_page") %}
+  {% if has_pdf_import %}
   <!-- PDF の読み取り結果を確かめてから取り込む窓（中身は pdf-import-ui.js が入れる） -->
   <dialog class="import-dialog" id="importDialog" aria-labelledby="importTitle">
     <form method="dialog" class="import-body" id="importBody"></form>
@@ -141,7 +142,7 @@
   {% block content %}{% endblock %}
 
   {# ==== ☰ メニュー（サイドバー）。中に卒業要件カードが入る ==== #}
-  <aside id="sidebar" class="sidebar" aria-hidden="true">
+  <aside id="sidebar" class="sidebar" aria-label="卒業要件メニュー" aria-hidden="true" inert>
     <button
       id="closeButton"
       class="close-button"

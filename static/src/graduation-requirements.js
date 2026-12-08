@@ -9,10 +9,16 @@ const shortfalls = document.getElementById("requirements-shortfalls");
 const items = [...document.querySelectorAll(".requirements-card .credit-item")];
 const programKeys = new Set(["◎", "※", "○"]);
 let draftEnrollments = [];
+let earnedEnrollments = [];
 let recalculate;
 
 export function updateDraftRequirements(enrollments) {
   draftEnrollments = enrollments;
+  recalculate?.();
+}
+
+export function updateSavedRequirements(enrollments) {
+  earnedEnrollments = enrollments.filter(({ score }) => score >= PASS);
   recalculate?.();
 }
 
@@ -30,7 +36,7 @@ export async function loadRequirements(input) {
       return units?.length === REQS.length && units.every(Number.isFinite);
     })) throw new Error("必要単位数がそろっていません");
 
-    const earned = enrollments.filter(({ score }) => score >= PASS);
+    updateSavedRequirements(enrollments);
     const countedSubjects = subjects.filter(({ kind }) => kind !== "自由");
     let judgment;
     const subjectLists = items.map((item, index) => {
@@ -86,7 +92,7 @@ export async function loadRequirements(input) {
     }
 
     recalculate = () => {
-      judgment = judgmentJson({ subjects, enrollments: [...earned, ...draftEnrollments], profile: settings, rules });
+      judgment = judgmentJson({ subjects, enrollments: [...earnedEnrollments, ...draftEnrollments], profile: settings, rules });
       render();
     };
     recalculate();
