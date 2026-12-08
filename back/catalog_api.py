@@ -7,25 +7,22 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import func, select
 
 from back.db import db
-from back.enums import CourseType
 from back.models.catalog import (
     TERMS,
     CatalogCredit,
     CatalogLecture,
     CatalogLectureTime,
     CatalogSubject,
-    Profile,
     SubjectCategory,
 )
+from back.profile_api import current_profile
 
 
 catalog_api = Blueprint("catalog_api", __name__, url_prefix="/api")
 
 
 def course_and_entrance():
-    profile = db.session.get(Profile, 1)
-    if profile is None:
-        return CourseType.ADVANCED.value, 2025
+    profile = current_profile()
     return profile.course_type, profile.entrance
 
 

@@ -1,6 +1,6 @@
 # API一覧と実装予定
 
-本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。現在の画面は `GET /api/courses` と `GET /api/plan`、`PUT /api/plan` を使っています。`GET /api/subjects` と `GET /api/lectures` は新DBから取得します。初回は `python -m flask --app main init-db` で科目・講義を登録できます。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
+本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。現在の画面は `GET /api/courses` と `GET /api/plan`、`PUT /api/plan` を使っています。`/api/profile`、`GET /api/subjects`、`GET /api/lectures` は新DBを使います。初回は `python -m flask --app main init-db` で科目・講義を登録できます。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
 
 ## 実装済みの本体API
 
@@ -87,7 +87,7 @@
 | --- | --- | --- | --- |
 | `GET` | `/api/subjects` | 選択中のコースの科目一覧を取得する。 | 実装済み |
 | `GET` | `/api/lectures` | 講義一覧を取得する。`term` と `subject` は任意。 | 実装済み |
-| `GET`・`PUT` | `/api/profile` | 入学年度、コース、クラス、予定の集計終了学期を取得・保存する。 | 予定 |
+| `GET`・`PUT` | `/api/profile` | 入学年度、コース、クラス、予定の集計終了学期を取得・保存する。 | 実装済み |
 | `GET` | `/api/enrollments` | 選択中のコースの履修記録を取得する。`term` は任意。 | 予定 |
 | `PUT` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を作成・置き換えする。 | 予定 |
 | `POST` | `/api/enrollments/{subjectId}/{term}/move` | 履修1回分を別の学期へ移す。 | 予定 |
@@ -153,22 +153,54 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 ### `GET /api/profile`・`PUT /api/profile`
 
-1人分の設定を取得・保存します。`PUT` の本文と応答は次の形式です。保存前の既定値として、2025年度入学・先進コース・クラス未定・`3前` を使う案です。
+1人分の設定を、`profile` テーブルの `id = 1` に保存します。 [実装](../back/profile_api.py)・[テーブル定義](../back/models/catalog.py#L89)
+
+#### `GET /api/profile`
+
+保存済みの設定を `200 OK` とJSONで返します。保存前に取得したときは、次の初期値を返します。DBへの保存は `PUT` で行います。
 
 ```json
 {
   "entrance": 2025,
   "courseType": "advanced",
-  "className": "B",
+  "className": null,
   "planUntil": "3前"
 }
 ```
 
-`entrance` は入学年度を表す整数です。`courseType` は `advanced` または `general`、`className` は `A`、`B`、未定を表す `null` のいずれかです。`planUntil` は予定を集計する最終学期で、`1前`〜`4後` のいずれかを `profile.plan_until` に保存します。コースを変更すると各一覧がそのコースで絞り込まれます。保存した履修記録は保持され、元のコースに戻すと再び表示されます。
+#### `PUT /api/profile`
+
+4項目すべてをJSONで送ります。初回は行を作成し、以降は同じ行の設定全体を更新します。成功すると `200 OK` と保存した設定を返します。
+
+| フィールド | 指定できる値 | 意味 |
+| --- | --- | --- |
+| `entrance` | 2023〜2026の整数 | 入学年度 |
+| `courseType` | `"advanced"` または `"general"` | 先進プロジェクトコースまたは総合コース |
+| `className` | `"A"`、`"B"`、`null` | クラス。未定なら `null` を送る。 |
+| `planUntil` | `"1前"`〜`"4後"` | 履修予定を何学期まで集計するか。 |
+
+次の例では、2026年度入学・総合コース・Bクラス・4年後期までの設定を保存します。リクエストと成功時の応答は同じ形です。
+
+```json
+{
+  "entrance": 2026,
+  "courseType": "general",
+  "className": "B",
+  "planUntil": "4後"
+}
+```
+
+必須項目の不足や入力値の誤りがあれば `400 Bad Request` を返し、前回の設定が残ります。次は `entrance` に `2027` を送った場合の応答です。
+
+```json
+{ "error": "entrance は 2023〜2026 の入学年度を指定してください" }
+```
+
+`GET /api/subjects` は保存したコースで科目を絞り込み、入学年度に応じて標準の学期を決めます。`GET /api/lectures` は保存したコースで講義を絞り込みます。現在の画面は引き続き `/api/plan` を使い、そちらの設定と履修計画は `local_plan` に保存します。 [科目・講義一覧の実装](../back/catalog_api.py)
 
 ### `GET /api/enrollments`・`PUT /api/enrollments/{subjectId}/{term}`
 
-`GET` は選択中のコースの履修記録を配列で返します。`?term=1前` を指定すると1年前期の記録に絞ります。`PUT` は指定した科目・学期の履修を作成するか、既存の1回分を置き換えます。
+`GET` は選択中のコースの履修記録を配列で返します。`?term=1前` を指定すると1年前期の記録に絞ります。コースを変えて一覧から外れた記録は保持し、元のコースに戻すと再び表示する予定です。`PUT` は指定した科目・学期の履修を作成するか、既存の1回分を置き換えます。
 
 たとえば `PUT /api/enrollments/1/1前` に次のJSONを送ります。
 
