@@ -1,41 +1,14 @@
+import { Api } from "../js/api.js";
+import { ListApi } from "../js/list-api.js";
+import { COURSE_TYPES, TERMS, TERM_LABEL, lectureSlots } from "../js/utils.js";
 
 const timetable = document.getElementById("timetable");
 
-const days = { mon: "月", tue: "火", wed: "水", thu: "木", fri: "金", sat: "土" };
+const days = ["月", "火", "水", "木", "金", "土"];
 const periods = [1, 2, 3, 4, 5, 6];
 
-// API連携時は、このオブジェクトを講義一覧のJSONレスポンスに差し替える。
-const courseData = {
-  "courses": [
-    {
-      "id": "course-001",
-      "name": "講義A",
-      "credits": 2,
-      "schedules": [{ "day": "mon", "period": 1 }]
-    },
-    {
-      "id": "course-002",
-      "name": "講義B",
-      "credits": 2,
-      "schedules": [{ "day": "mon", "period": 1 }]
-    },
-    {
-      "id": "course-003",
-      "name": "講義C",
-      "credits": 2,
-      "schedules": [{ "day": "wed", "period": 2 }]
-    },
-    {
-      "id": "course-004",
-      "name": "講義D",
-      "credits": 2,
-      "schedules": [{ "day": "mon", "period": 3 }, { "day": "mon", "period": 4 }]
-    }
-  ]
-};
-
 const slotKey = ({ day, period }) => `${day}:${period}`;
-const slotLabel = ({ day, period }) => `${days[day]}曜${period}限`;
+const slotLabel = ({ day, period }) => `${day}曜${period}限`;
 
 if (timetable) {
   const picker = document.getElementById("course-picker");
@@ -44,22 +17,20 @@ if (timetable) {
   const removeButton = document.getElementById("remove-course");
   const closeButton = document.getElementById("close-course-picker");
   const bottomPanel = window.matchMedia("(max-width: 768px), (pointer: coarse)");
-  const courses = new Map(courseData.courses.map((course) => [course.id, course]));
+  const termSelect = document.getElementById("draft-term");
+  const status = document.getElementById("timetable-status");
+  const courses = new Map();
   const candidatesBySlot = new Map();
-  // 登録済みの枠には講義IDだけを保存する。
-  const draftBySlot = new Map();
+  const drafts = new Map(TERMS.map((term) => [term, new Map()]));
   const cells = new Map();
+  let draftBySlot;
   let selectedCell;
 
-  for (const course of courses.values()) {
-    for (const schedule of course.schedules) {
-      const key = slotKey(schedule);
-      if (!candidatesBySlot.has(key)) candidatesBySlot.set(key, []);
-      candidatesBySlot.get(key).push(course);
-    }
+  for (const term of TERMS) {
+    termSelect.add(new Option(TERM_LABEL(term), term));
   }
 
-  for (const day of ["時限", ...Object.values(days)]) {
+  for (const day of ["時限", ...days]) {
     const cell = document.createElement("div");
     cell.className = "cell timetable-heading";
     cell.textContent = day;
@@ -72,26 +43,86 @@ if (timetable) {
     periodCell.textContent = `${period}限`;
     timetable.appendChild(periodCell);
 
-    for (const day of Object.keys(days)) {
+    for (const day of days) {
       const key = slotKey({ day, period });
       const cell = document.createElement("button");
       cell.type = "button";
       cell.className = "cell empty";
-      cell.disabled = !candidatesBySlot.has(key);
-      cell.dataset.day = days[day];
-      cell.dataset.dayCode = day;
+      cell.disabled = true;
+      cell.dataset.day = day;
       cell.dataset.period = String(period);
-      const label = slotLabel({ day, period });
-      cell.setAttribute("aria-label", `${label} ${cell.disabled ? "講義候補なし" : "講義を追加"}`);
-      if (!cell.disabled) {
-        cell.setAttribute("aria-controls", picker.id);
-        cell.setAttribute("aria-expanded", "false");
-      }
+      cell.setAttribute("aria-label", slotLabel({ day, period }));
+      cell.setAttribute("aria-controls", picker.id);
+      cell.setAttribute("aria-expanded", "false");
       cells.set(key, cell);
 
       timetable.appendChild(cell);
     }
   }
+
+  function renderTerm() {
+    if (selectedCell) closePicker(false);
+    const term = termSelect.value;
+    draftBySlot = drafts.get(term);
+    candidatesBySlot.clear();
+
+    for (const course of courses.values()) {
+      if (!course.terms.includes(term)) continue;
+      for (const schedule of course.schedules) {
+        const key = slotKey(schedule);
+        if (!candidatesBySlot.has(key)) candidatesBySlot.set(key, []);
+        candidatesBySlot.get(key).push(course);
+      }
+    }
+
+    for (const [key, cell] of cells) {
+      const course = courses.get(draftBySlot.get(key));
+      const label = slotLabel(cell.dataset);
+      cell.disabled = !candidatesBySlot.has(key);
+      cell.textContent = course?.name ?? "";
+      cell.classList.toggle("registered", Boolean(course));
+      cell.classList.toggle("empty", !course);
+      cell.setAttribute("aria-label", `${label} ${course?.name ?? (cell.disabled ? "講義候補なし" : "講義を追加")}`);
+    }
+    status.textContent = candidatesBySlot.size ? "" : "この学期の時間割に表示できる講義はありません。";
+  }
+
+  async function loadTimetable() {
+    const profileStatus = document.getElementById("draft-plan-profile");
+    const settings = Promise.all([ListApi.getPlan(), Api.getProfile()])
+      .then(([plan, profile]) => {
+        profileStatus.textContent = `${profile.entrance}年度入学・${COURSE_TYPES[profile.courseType]}`;
+        return TERMS.includes(plan.term) ? plan.term : TERMS[0];
+      })
+      .catch(() => {
+        profileStatus.textContent = "履修設定を取得できませんでした。";
+        return TERMS[0];
+      });
+
+    try {
+      const [lectures, term] = await Promise.all([Api.getLectures(), settings]);
+      for (const lecture of lectures) {
+        const schedules = lectureSlots(lecture).filter((slot) => cells.has(slotKey(slot)));
+        if (schedules.length) {
+          courses.set(lecture.code, {
+            id: lecture.code,
+            name: lecture.subjectName,
+            credits: lecture.credits,
+            terms: lecture.terms,
+            schedules,
+          });
+        }
+      }
+      termSelect.value = term;
+      renderTerm();
+      termSelect.disabled = false;
+    } catch {
+      status.textContent = "講義候補を取得できませんでした。ページを再読み込みしてください。";
+    }
+  }
+
+  termSelect.addEventListener("change", renderTerm);
+  loadTimetable();
 
   function updateCourseSlots(course, courseId) {
     for (const schedule of course.schedules) {
@@ -120,7 +151,7 @@ if (timetable) {
   }
 
   function selectedSlot() {
-    return { day: selectedCell.dataset.dayCode, period: selectedCell.dataset.period };
+    return { day: selectedCell.dataset.day, period: selectedCell.dataset.period };
   }
 
   function positionPicker() {
@@ -181,7 +212,7 @@ if (timetable) {
       name.className = "course-option-name";
       name.textContent = course.name;
       credits.className = "course-option-credits";
-      credits.textContent = `${course.credits}単位`;
+      credits.textContent = `${course.credits}単位・${course.id}`;
       button.append(name, credits);
 
       if (button.disabled) {

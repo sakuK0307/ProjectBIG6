@@ -127,7 +127,7 @@
   }
 </style>
 
-<script src="{{ url_for('static', filename='src/main.js') }}" defer></script>
+<script src="{{ url_for('static', filename='src/main.js') }}" type="module"></script>
 
 <script src="{{ url_for('static', filename='src/graduation-requirements.js') }}"
         type="module"></script>
@@ -166,9 +166,12 @@
         <header>
           <h1>履修下書き</h1>
           <p>時間割を作成しましょう</p>
-          <p id="draft-plan-profile" data-url="{{ url_for('get_plan') }}" role="status">
+          <p id="draft-plan-profile" role="status">
             履修設定を読み込み中…
           </p>
+          <label for="draft-term">学期</label>
+          <select id="draft-term" disabled></select>
+          <p id="timetable-status" role="status">講義候補を読み込み中…</p>
         </header>
 
         <div class="timetable">
@@ -297,27 +300,5 @@
 
   </aside>
 
-  <script>
-    (async () => {
-      const profile = document.getElementById("draft-plan-profile");
-      const courseNames = new Map([
-        ["general", "総合コース"],
-        ["advanced", "先進プロジェクトコース"],
-      ]);
-
-      try {
-        const response = await fetch(profile.dataset.url, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-        const { entrance, courseType } = await response.json();
-        const courseName = courseNames.get(courseType);
-        if (!Number.isInteger(entrance) || !courseName) throw new Error("履修設定の形式が不正です");
-
-        profile.textContent = `${entrance}年度入学・${courseName}`;
-      } catch {
-        profile.textContent = "入学年度とコース区分を取得できませんでした。";
-      }
-    })();
-  </script>
 </body>
 </html>
