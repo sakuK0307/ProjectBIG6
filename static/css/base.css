@@ -182,6 +182,28 @@ main.container {
   transition: margin-right 0.3s ease;
 }
 
+@media (width > 768px) {
+  .draft-page main.container {
+    --draft-left-margin: max(0px, calc((100% - 1440px) / 2));
+    width: min(100%, 1440px);
+    margin-left: var(--draft-left-margin);
+    margin-right: auto;
+    transition: width 0.3s ease;
+  }
+
+  body.draft-page.menu-open main.container {
+    width: min(1440px, calc(100% - var(--draft-left-margin) - var(--sidebar-width)));
+    margin-right: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draft-page main.container,
+  .draft-page #sidebar {
+    transition: none;
+  }
+}
+
 /* ==== ヘッダーの設定（今の入学年度・コース・クラスと ✎。動きは static/js/settings.js） ==== */
 
 /* 設定の表示・✎・☰ を右に並べる */

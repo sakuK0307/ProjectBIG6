@@ -22,7 +22,9 @@ if (header) {
 function setMenuState(isOpen) {
   if (!isOpen && sidebar.contains(document.activeElement)) menuButton.focus();
   // 開く直前の左の余白をそのまま使う（広い画面で中身が真ん中に寄り直さないように）
-  if (main) main.style.marginLeft = isOpen ? getComputedStyle(main).marginLeft : "";
+  if (main && !document.body.classList.contains("draft-page")) {
+    main.style.marginLeft = isOpen ? getComputedStyle(main).marginLeft : "";
+  }
 
   sidebar.classList.toggle("active", isOpen); // サイドバーを出す・隠す
   document.body.classList.toggle("menu-open", isOpen); // 中身の右を空ける
