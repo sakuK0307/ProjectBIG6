@@ -1,6 +1,7 @@
 import { Api } from "../js/api.js";
 import { ListApi } from "../js/list-api.js";
-import { COURSE_TYPES, TERMS, TERM_LABEL, lectureSlots } from "../js/utils.js";
+import { COURSE_TYPES, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
+import { updateDraftRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
 
@@ -23,6 +24,7 @@ if (timetable) {
   const candidatesBySlot = new Map();
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
   const cells = new Map();
+  let enrollments = [];
   let draftBySlot;
   let selectedCell;
 
@@ -68,7 +70,10 @@ if (timetable) {
     candidatesBySlot.clear();
 
     for (const course of courses.values()) {
-      if (!course.terms.includes(term)) continue;
+      if (!course.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) continue;
+      const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
+      if (eligibility === "earned" || eligibility === "pending") continue;
+      if (course.isRetake && eligibility !== "retake") continue;
       if (course.className && !course.className.includes(className)) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
@@ -104,7 +109,8 @@ if (timetable) {
       });
 
     try {
-      const [lectures, term] = await Promise.all([Api.getLectures(), settings]);
+      const [lectures, term, records] = await Promise.all([Api.getLectures(), settings, Api.getEnrollments()]);
+      enrollments = records;
       for (const lecture of lectures) {
         const schedules = lectureSlots(lecture).filter((slot) => cells.has(slotKey(slot)));
         if (schedules.length) {
@@ -115,6 +121,7 @@ if (timetable) {
             className: lecture.className,
             credits: lecture.credits,
             terms: lecture.terms,
+            isRetake: lecture.isRetake,
             schedules,
           });
         }
@@ -206,9 +213,12 @@ if (timetable) {
       button.classList.toggle("is-registered", registered);
       name.className = "course-option-name";
       name.textContent = course.name;
+      name.title = course.name;
       credits.className = "course-option-credits";
       const classLabel = { A: "Aクラス", B: "Bクラス", AB: "A・B共通" }[course.className];
-      credits.textContent = [`${course.credits}単位`, course.id, classLabel].filter(Boolean).join("・");
+      const eligibility = enrollmentEligibility(enrollments, course.subjectId, termSelect.value);
+      const attemptLabel = eligibility === "retake" ? "再履修" : course.terms.includes(termSelect.value) ? "" : "上級年次で初履修";
+      credits.textContent = [`${course.credits}単位`, course.id, classLabel, attemptLabel].filter(Boolean).join("・");
       button.append(name, credits);
 
       if (registered || button.disabled) {
@@ -242,6 +252,9 @@ if (timetable) {
     }
     closePicker(true);
     renderTerm();
+    updateDraftRequirements([...drafts].flatMap(([term, draft]) =>
+      [...new Set(draft.values())].map((id) => ({ term, subjectId: courses.get(id).subjectId, score: null })),
+    ));
   });
 
   closeButton.addEventListener("click", () => closePicker(true));

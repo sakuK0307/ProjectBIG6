@@ -6,7 +6,7 @@
 
 import { Api } from "./api.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
-import { cleanScore, esc, PASS, TERM_LABEL, TERMS, termIndex } from "./utils.js";
+import { cleanScore, enrollmentEligibility, esc, PASS, TERM_LABEL, TERMS, termIndex } from "./utils.js";
 
 // ==== このページだけの道具 ====
 
@@ -89,9 +89,11 @@ const termOptions =
   `<option value="">未登録</option>` + TERMS.map((t) => `<option value="${t}">${TERM_LABEL(t)}</option>`).join("");
 
 // 1 回分の入力欄（学期・点数・状態）。a が null なら、まだ登録していない空の欄
-function attemptHtml(c, a, i, total) {
+function attemptHtml(c, a, i, attempts) {
   const st = attemptStatus(a);
-  const no = total > 1 ? `<span class="attempt-no">${i === 0 ? "初回" : `再履修${total > 2 ? i : ""}`}</span>` : "";
+  const eligibility = a ? enrollmentEligibility(attempts, c.id, a.term) : "first";
+  const label = eligibility === "retake" ? "再履修" : eligibility === "first" ? "初回" : "";
+  const no = attempts.length > 1 && label ? `<span class="attempt-no">${label}</span>` : "";
 
   return `<div class="attempt ${st.key}" data-i="${i}">
       ${no}
@@ -115,7 +117,7 @@ function rowHtml(c) {
       <div class="tags">${tagsHtml(c)}</div>
     </div>
     <div class="course-input">
-      ${attempts.map((a, i) => attemptHtml(c, a, i, mine.length)).join("")}
+      ${attempts.map((a, i) => attemptHtml(c, a, i, mine)).join("")}
       ${s.canRetake ? `<button class="retake-btn" data-retake="${c.id}">＋ 再履修を追加</button>` : ""}
     </div>
   </div>`;

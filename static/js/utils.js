@@ -31,6 +31,15 @@ export const termIndex = (t) => TERMS.indexOf(t); // "1前" = 0 … "4後" = 7
 // 60 点以上で修得（卒業判定 Excel と同じ）
 export const PASS = 60;
 
+// 履修先より前の記録から、初履修・再履修・登録不可を判定する。
+export function enrollmentEligibility(enrollments, subjectId, term) {
+  const earlier = enrollments.filter((entry) =>
+    entry.subjectId === subjectId && termIndex(entry.term) < termIndex(term));
+  if (earlier.some(({ score }) => score >= PASS)) return "earned";
+  if (earlier.some(({ score }) => score == null)) return "pending";
+  return earlier.length ? "retake" : "first";
+}
+
 // 点数の入力を 0〜100 の整数か null（未入力＝予定）にそろえる
 export const cleanScore = (v) =>
   v == null || v === "" || Number.isNaN(Number(v)) ? null : Math.max(0, Math.min(100, Math.round(Number(v))));

@@ -190,8 +190,8 @@ button.cell.empty:enabled.selected {
 
 #course-options button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
   gap: 4px;
   width: 100%;
   border: 1px solid #cdd9e8;
@@ -227,7 +227,16 @@ button.cell.empty:enabled.selected {
 }
 
 .course-option-name {
+  width: 100%;
   font-weight: 600;
+}
+
+.course-option-name,
+.course-option-credits {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .course-option-credits {
@@ -236,7 +245,6 @@ button.cell.empty:enabled.selected {
   background: #edf4ff;
   color: #315e91;
   font-size: 12px;
-  white-space: nowrap;
 }
 
 button:disabled .course-option-credits {
@@ -245,7 +253,6 @@ button:disabled .course-option-credits {
 }
 
 .course-option-status {
-  grid-column: 1 / -1;
   font-size: 12px;
 }
 

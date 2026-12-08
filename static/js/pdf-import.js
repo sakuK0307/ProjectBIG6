@@ -202,7 +202,6 @@ function parseRegistration(rawText, courses, year, grade, { lectures, timetableY
       continue;
     }
     const lecture = byCode.get(code);
-    const course = subjects.get(lecture?.subjectId);
     let pdfName = code;
     let namedCourses;
     const words = tail.split(" ").slice(0, 12);
@@ -245,6 +244,7 @@ function parseRegistration(rawText, courses, year, grade, { lectures, timetableY
       row.problem = namedCourses ? "同じ名前の科目が複数あります" : "選択中のコースに同じ名前の科目がありません";
       continue;
     }
+    row.isRetakeLecture = course === row.course && lecture.isRetake && (matches || year === timetableYear);
     row.term = toTerm(grade, row.semester, row.course);
     if (!row.term) {
       row.problem = "通知書から学年・学期を決められませんでした";
