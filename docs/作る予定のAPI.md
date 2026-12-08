@@ -1,6 +1,6 @@
 # API一覧と実装予定
 
-本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。現在の画面は `GET /api/courses` と `GET /api/plan`、`PUT /api/plan` を使っています。`/api/profile`、`GET /api/subjects`、`GET /api/lectures` は新DBを使います。初回は `python -m flask --app main init-db` で科目・講義を登録できます。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
+本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。現在の画面は `GET /api/courses` と `GET /api/plan`、`PUT /api/plan` を使っています。`/api/profile`、`/api/enrollments`、`GET /api/subjects`、`GET /api/lectures` は新DBを使います。初回は `python -m flask --app main init-db` で科目・講義を登録できます。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
 
 ## 実装済みの本体API
 
@@ -88,10 +88,10 @@
 | `GET` | `/api/subjects` | 選択中のコースの科目一覧を取得する。 | 実装済み |
 | `GET` | `/api/lectures` | 講義一覧を取得する。`term` と `subject` は任意。 | 実装済み |
 | `GET`・`PUT` | `/api/profile` | 入学年度、コース、クラス、予定の集計終了学期を取得・保存する。 | 実装済み |
-| `GET` | `/api/enrollments` | 選択中のコースの履修記録を取得する。`term` は任意。 | 予定 |
-| `PUT` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を作成・置き換えする。 | 予定 |
-| `POST` | `/api/enrollments/{subjectId}/{term}/move` | 履修1回分を別の学期へ移す。 | 予定 |
-| `DELETE` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を取り消す。 | 予定 |
+| `GET` | `/api/enrollments` | 選択中のコースの履修記録を取得する。`term` は任意。 | 実装済み |
+| `PUT` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を作成・置き換えする。 | 実装済み |
+| `POST` | `/api/enrollments/{subjectId}/{term}/move` | 履修1回分を別の学期へ移す。 | 実装済み |
+| `DELETE` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を取り消す。 | 実装済み |
 | `GET` | `/api/judgment` | 進級・卒業・プログラム修了の判定を取得する。`upto` は任意。 | 予定 |
 | `GET` | `/api/grades` | 8学期分の成績推移を取得する。 | 予定 |
 
@@ -153,7 +153,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 ### `GET /api/profile`・`PUT /api/profile`
 
-1人分の設定を、`profile` テーブルの `id = 1` に保存します。 [実装](../back/profile_api.py)・[テーブル定義](../back/models/catalog.py#L89)
+1人分の設定を、`profile` テーブルの `id = 1` に保存します。 [実装](../back/api/profile_api.py)・[テーブル定義](../back/models/catalog.py#L89)
 
 #### `GET /api/profile`
 
@@ -196,19 +196,19 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 { "error": "entrance は 2023〜2026 の入学年度を指定してください" }
 ```
 
-`GET /api/subjects` は保存したコースで科目を絞り込み、入学年度に応じて標準の学期を決めます。`GET /api/lectures` は保存したコースで講義を絞り込みます。現在の画面は引き続き `/api/plan` を使い、そちらの設定と履修計画は `local_plan` に保存します。 [科目・講義一覧の実装](../back/catalog_api.py)
+`GET /api/subjects` は保存したコースで科目を絞り込み、入学年度に応じて標準の学期を決めます。`GET /api/lectures` は保存したコースで講義を絞り込みます。現在の画面は引き続き `/api/plan` を使い、そちらの設定と履修計画は `local_plan` に保存します。 [科目・講義一覧の実装](../back/api/catalog_api.py)
 
 ### `GET /api/enrollments`・`PUT /api/enrollments/{subjectId}/{term}`
 
-`GET` は選択中のコースの履修記録を配列で返します。`?term=1前` を指定すると1年前期の記録に絞ります。コースを変えて一覧から外れた記録は保持し、元のコースに戻すと再び表示する予定です。`PUT` は指定した科目・学期の履修を作成するか、既存の1回分を置き換えます。
+`GET` は選択中のコースの履修記録を `200 OK` と配列で返します。`?term=1前` を指定すると1年前期の記録に絞ります。該当なしは空配列です。コースを変えて一覧から外れた記録は保持され、元のコースに戻すと再び取得できます。 [実装](../back/api/enrollment_api.py)
 
-たとえば `PUT /api/enrollments/1/1前` に次のJSONを送ります。
+`PUT` は指定した科目・学期の履修を作成するか、既存の1回分を置き換えます。科目IDは `GET /api/subjects`、講義コードは `GET /api/lectures` で取得できます。たとえば `PUT /api/enrollments/1/1前` に次のJSONを送ります。
 
 ```json
 { "score": 85, "lectureCode": "641105" }
 ```
 
-応答は保存した1回分です。`GET` でも配列の各要素は同じ形式です。
+成功時は `200 OK` と保存した1回分を返します。`GET` でも配列の各要素は同じ形式です。
 
 ```json
 { "subjectId": 1, "term": "1前", "score": 85, "lectureCode": "641105", "status": "passed" }
@@ -216,7 +216,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 - `score` と `lectureCode` は両方を送ります。未入力の点数や未選択の講義は `null` で保存します。
 - `score` は0〜100の整数、または `null` です。`status` は `null` なら `planned`、60点以上なら `passed`、60点未満なら `failed` です。
-- 講義を指定するときは、科目IDと開講期が履修記録と合うものを選びます。通年講義は前期・後期のどちらにも紐づけられます。
+- 講義を指定するときは、`GET /api/lectures` と同じ最新の時間割年度から、科目IDと開講期が履修記録と合うものを選びます。通年講義は前期・後期のどちらにも紐づけられます。
 - 時間割で講義だけを変える場合も現在の `score` を送り、履修リストで点数だけを変える場合も現在の `lectureCode` を送ります。
 
 ### `POST /api/enrollments/{subjectId}/{term}/move`
@@ -227,11 +227,11 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 { "to": "1後", "lectureCode": null }
 ```
 
-サーバーは移動先への保存と元の行の取り消しを1つのトランザクションで実行し、移動後の履修レコードを返します。移動先に同じ科目の履修があれば `409` を返します。元と同じ学期が選ばれた場合は、画面側でリクエストを省きます。
+サーバーは記録の学期と講義を1回の更新で変更し、`200 OK` と移動後の履修レコードを返します。移動先に同じ科目の履修があれば `409 Conflict` を返し、両方の履修記録がそのまま残ります。移動元と移動先が同じ学期なら `400 Bad Request` を返します。
 
 ### `DELETE /api/enrollments/{subjectId}/{term}`
 
-指定した履修1回分を取り消し、`204 No Content` を返します。対象の履修がすでに消えている場合も `204` です。講義との紐づけだけを外す場合は、現在の点数と `lectureCode: null` を `PUT` で送ります。
+選択中のコースの履修1回分を取り消し、`204 No Content` を返します。対象の記録がすでに消えている場合や、そのコースの一覧に表示されない場合も `204` です。講義との紐づけだけを外す場合は、現在の点数と `lectureCode: null` を `PUT` で送ります。
 
 ### `GET /api/judgment?upto=2後`
 
@@ -294,7 +294,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 | HTTP | 条件 | 応答 |
 | --- | --- | --- |
-| `400` | 学期・点数・設定の値が不正、必須フィールドの不足、指定した講義の科目や開講期が合わない。 | `{"error":"理由"}` |
+| `400` | 科目ID・学期・点数・設定の値が不正、必須フィールドの不足、指定した講義コードが最新年度にない、講義の科目や開講期が合わない。 | `{"error":"理由"}` |
 | `404` | 登録先の科目が選択中のコースにない、または学期を移す元の履修がない。 | `{"error":"理由"}` |
 | `409` | 学期を移す先に同じ科目の履修がある。 | `{"error":"理由"}` |
 
