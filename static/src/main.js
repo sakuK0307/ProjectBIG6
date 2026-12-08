@@ -321,69 +321,19 @@ if (timetable) {
   bottomPanel.addEventListener("change", positionPicker);
 }
 
-// HTMLの要素を取得
-const menuButton = document.getElementById("menuButton");
-const closeButton = document.getElementById("closeButton");
+const inlineRequirements = window.matchMedia("(max-width: 768px), (pointer: coarse)");
+const requirements = document.getElementById("draft-requirements");
+const draftLayout = document.getElementById("draft-layout");
 const sidebar = document.getElementById("sidebar");
 
-// サイドバーの状態を変更する
-function setMenuState(isOpen) {
-
-    if (isOpen) {
-
-        // サイドバーを表示
-        sidebar.classList.add("active");
-
-        // メイン画面を縮小
-        document.body.classList.add("menu-open");
-
-    } else {
-
-        // サイドバーを非表示
-        sidebar.classList.remove("active");
-
-        // メイン画面を元に戻す
-        document.body.classList.remove("menu-open");
-
-    }
-
-    // アクセシビリティ用の状態を更新
-    menuButton.setAttribute("aria-expanded", String(isOpen));
-
-    sidebar.setAttribute("aria-hidden", String(!isOpen));
+function moveRequirements() {
+  if (inlineRequirements.matches) {
+    if (sidebar.classList.contains("active")) document.getElementById("closeButton").click();
+    draftLayout.append(requirements);
+  } else {
+    sidebar.append(requirements);
+  }
 }
 
-
-// メニューボタンを押したとき
-if (menuButton && closeButton && sidebar) {
-
-    menuButton.addEventListener("click", function () {
-
-        // 開いている場合は閉じる
-        const isOpen = sidebar.classList.contains("active");
-
-        setMenuState(!isOpen);
-
-    });
-
-
-    // 閉じるボタンを押したとき
-    closeButton.addEventListener("click", function () {
-
-        setMenuState(false);
-
-    });
-
-
-    // Escapeキーを押したとき
-    document.addEventListener("keydown", function (event) {
-
-        if (event.key === "Escape") {
-
-            setMenuState(false);
-
-        }
-
-    });
-
-}
+inlineRequirements.addEventListener("change", moveRequirements);
+moveRequirements();

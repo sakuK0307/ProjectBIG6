@@ -127,12 +127,13 @@
   }
 </style>
 
+<script src="{{ url_for('static', filename='js/base.js') }}" defer></script>
 <script src="{{ url_for('static', filename='src/main.js') }}" type="module"></script>
 
 
 </head>
 
-<body>
+<body class="draft-page">
 
   <!-- ヘッダー -->
   <header class="header timetable-header">
@@ -158,7 +159,7 @@
 
   <!-- メイン画面 -->
   <main class="container">
-    <div class="page-layout">
+    <div class="page-layout" id="draft-layout">
 
       <section class="draft-section">
         <header>
@@ -186,7 +187,7 @@
       </section>
 
       <!-- 卒業要件カード -->
-      <aside class="requirements-card">
+      <aside class="requirements-card" id="draft-requirements">
 
         <div class="requirements-header">
           <h2>卒業要件</h2>
@@ -292,7 +293,7 @@
   </section>
 
   <!-- 右側のサイドバー -->
-  <aside id="sidebar" class="sidebar" aria-hidden="true">
+  <aside id="sidebar" class="sidebar draft-sidebar" aria-label="卒業要件メニュー" aria-hidden="true" inert>
 
     <button
       id="closeButton"
@@ -300,8 +301,6 @@
       aria-label="メニューを閉じる">
       ×
     </button>
-
-    <h2>MENU</h2>
 
   </aside>
 
