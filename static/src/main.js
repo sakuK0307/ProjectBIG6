@@ -88,9 +88,18 @@ if (timetable) {
     }
 
     const remaining = annualCreditLimit - units;
-    const balance = remaining >= 0 ? `残り ${remaining} 単位` : `${-remaining} 単位超過`;
     const gpaLabel = year === 1 ? "初年度" : previousGpa == null ? "前年度 GPA 未算出" : `前年度 GPA ${previousGpa.toFixed(2)}`;
-    annualCredits.textContent = `${label} ${units} / ${annualCreditLimit} 単位（${balance}、${gpaLabel}）`;
+    if (remaining < 0) {
+      const total = document.createElement("strong");
+      const excess = document.createElement("strong");
+      total.textContent = String(units);
+      excess.textContent = String(-remaining);
+      annualCredits.replaceChildren(
+        `${label} `, total, ` / ${annualCreditLimit} 単位（`, excess, ` 単位超過、${gpaLabel}）`,
+      );
+      return;
+    }
+    annualCredits.textContent = `${label} ${units} / ${annualCreditLimit} 単位（残り ${remaining} 単位、${gpaLabel}）`;
   }
 
   function renderTerm() {
