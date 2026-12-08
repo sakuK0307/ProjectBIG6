@@ -1,4 +1,3 @@
-import { getJudgmentInput } from "../js/api.js";
 import { judgmentJson, PROGRAMS } from "../js/judge.js";
 import { COURSE_TYPES, PASS, REQS } from "../js/utils.js";
 
@@ -22,9 +21,9 @@ for (const [id, name] of PROGRAMS) {
 }
 programSelect.value = "DE";
 
-async function loadRequirements() {
+export async function loadRequirements(input) {
   try {
-    const { subjects, enrollments, profile: settings, rules } = await getJudgmentInput();
+    const { subjects, enrollments, profile: settings, rules } = await input;
     const { courseType } = settings;
     if (!PROGRAMS.every(([id]) => {
       const units = rules.requirements[courseType]?.[id];
@@ -99,5 +98,3 @@ async function loadRequirements() {
     console.error(error);
   }
 }
-
-loadRequirements();

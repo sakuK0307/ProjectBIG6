@@ -1,12 +1,15 @@
-import { Api } from "../js/api.js";
+import { Api, getJudgmentInput } from "../js/api.js";
+import { annualGpa } from "../js/judge.js";
 import { ListApi } from "../js/list-api.js";
 import { COURSE_TYPES, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
-import { updateDraftRequirements } from "./graduation-requirements.js";
+import { loadRequirements, updateDraftRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
 
 const days = ["月", "火", "水", "木", "金", "土"];
 const periods = [1, 2, 3, 4, 5, 6];
+const annualCreditLimit = 49;
+const gpaThreshold = 3.5;
 
 const slotKey = ({ day, period }) => `${day}:${period}`;
 const slotLabel = ({ day, period }) => `${day}曜${period}限`;
@@ -20,13 +23,18 @@ if (timetable) {
   const termSelect = document.getElementById("draft-term");
   const classSelect = document.getElementById("draft-class");
   const status = document.getElementById("timetable-status");
+  const annualCredits = document.getElementById("draft-annual-credits");
   const courses = new Map();
   const candidatesBySlot = new Map();
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
   const cells = new Map();
+  let creditsBySubject;
+  let rules;
   let enrollments = [];
   let draftBySlot;
   let selectedCell;
+  const judgmentInput = getJudgmentInput();
+  loadRequirements(judgmentInput);
 
   for (const term of TERMS) {
     termSelect.add(new Option(TERM_LABEL(term), term));
@@ -62,6 +70,29 @@ if (timetable) {
     }
   }
 
+  function renderAnnualCredits(year) {
+    const subjectsByTerm = new Map(
+      TERMS.filter((term) => Number(term[0]) === year).map((term) => [term, new Set()]),
+    );
+    for (const { subjectId, term } of enrollments) subjectsByTerm.get(term)?.add(subjectId);
+    for (const [term, subjects] of subjectsByTerm) {
+      for (const id of drafts.get(term).values()) subjects.add(courses.get(id).subjectId);
+    }
+    const units = [...subjectsByTerm.values()].flatMap((subjects) => [...subjects])
+      .reduce((total, subjectId) => total + (creditsBySubject.get(subjectId) ?? 0), 0);
+    const previousGpa = annualGpa(enrollments, creditsBySubject, rules, year - 1);
+    const label = `${year}年次の登録・下書き（前期＋後期）`;
+    if (previousGpa > gpaThreshold) {
+      annualCredits.textContent = `${label} ${units} 単位。前年度 GPA ${previousGpa.toFixed(2)}（3.5 超）のため、49 単位の上限は適用されません。`;
+      return;
+    }
+
+    const remaining = annualCreditLimit - units;
+    const balance = remaining >= 0 ? `残り ${remaining} 単位` : `${-remaining} 単位超過`;
+    const gpaLabel = year === 1 ? "初年度" : previousGpa == null ? "前年度 GPA 未算出" : `前年度 GPA ${previousGpa.toFixed(2)}`;
+    annualCredits.textContent = `${label} ${units} / ${annualCreditLimit} 単位（${balance}、${gpaLabel}）`;
+  }
+
   function renderTerm() {
     if (selectedCell) closePicker(false);
     const term = termSelect.value;
@@ -93,11 +124,12 @@ if (timetable) {
       cell.setAttribute("aria-label", `${label} ${action}`);
     }
     status.textContent = candidatesBySlot.size ? "" : "この学期の時間割に表示できる講義はありません。";
+    renderAnnualCredits(Number(term[0]));
   }
 
   async function loadTimetable() {
     const profileStatus = document.getElementById("draft-plan-profile");
-    const settings = Promise.all([ListApi.getPlan(), Api.getProfile()])
+    const settings = Promise.all([ListApi.getPlan(), judgmentInput.then((input) => input.profile)])
       .then(([plan, profile]) => {
         profileStatus.textContent = `${profile.entrance}年度入学・${COURSE_TYPES[profile.courseType]}`;
         if (profile.className) classSelect.value = profile.className;
@@ -109,8 +141,10 @@ if (timetable) {
       });
 
     try {
-      const [lectures, term, records] = await Promise.all([Api.getLectures(), settings, Api.getEnrollments()]);
-      enrollments = records;
+      const [lectures, term, input] = await Promise.all([Api.getLectures(), settings, judgmentInput]);
+      enrollments = input.enrollments;
+      creditsBySubject = new Map(input.subjects.map(({ id, credits }) => [id, credits]));
+      rules = input.rules;
       for (const lecture of lectures) {
         const schedules = lectureSlots(lecture).filter((slot) => cells.has(slotKey(slot)));
         if (schedules.length) {
@@ -132,6 +166,7 @@ if (timetable) {
       classSelect.disabled = false;
     } catch {
       status.textContent = "講義候補を取得できませんでした。ページを再読み込みしてください。";
+      annualCredits.textContent = "";
     }
   }
 
