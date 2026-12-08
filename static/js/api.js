@@ -1,0 +1,74 @@
+// サーバーとのやり取りを 1 か所にまとめる。画面は Api.〇〇 だけを呼ぶ。
+// 今のバックエンド（back/api/）をそのまま呼ぶだけで、画面の側で値を足したり計算したりはしない。
+// ただし卒業判定・成績推移はバックにまだ API がないので、本物の API のデータと
+// static/data/rules.json（判定の決まり）を使って judge.js で計算する。
+
+import { gradesJson, judgmentJson } from "./judge.js";
+
+export async function request(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    cache: "no-store",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    const detail = err?.error;
+    const e = new Error(detail || `${url} に失敗しました（${res.status}）`);
+    e.status = res.status; // 400・404・409 で扱いを分けられるように
+    throw e;
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+const q = (params) => {
+  const s = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null)).toString();
+  return s ? `?${s}` : "";
+};
+const path = (subjectId, term) => `/api/enrollments/${encodeURIComponent(subjectId)}/${encodeURIComponent(term)}`;
+
+// 判定の決まり（変わらないので 1 回だけ読む）
+let rulesPromise = null;
+const getRules = () => (rulesPromise ||= request("GET", "/static/data/rules.json").catch((e) => {
+  rulesPromise = null;
+  throw e;
+}));
+
+// 判定・成績の材料
+async function judgeInput() {
+  const [subjects, enrollments, profile, rules] = await Promise.all([
+    request("GET", "/api/subjects"), request("GET", "/api/enrollments"), request("GET", "/api/profile"), getRules(),
+  ]);
+  return { subjects, enrollments, profile, rules };
+}
+
+export const Api = {
+  // GET /api/subjects：今のコースの科目
+  getSubjects: () => request("GET", "/api/subjects"),
+
+  // GET /api/lectures：最新年度の時間割の講義。term・subject で絞れる
+  getLectures: ({ term, subject } = {}) => request("GET", `/api/lectures${q({ term, subject })}`),
+
+  // GET・PUT /api/profile
+  getProfile: () => request("GET", "/api/profile"),
+  putProfile: (profile) => request("PUT", "/api/profile", profile),
+
+  // GET /api/enrollments?term=：今のコースの履修記録
+  getEnrollments: (term) => request("GET", `/api/enrollments${q({ term })}`),
+
+  // PUT /api/enrollments/{subjectId}/{term}：{ score, lectureCode } で 1 回分を作る・置き換える
+  putEnrollment: (subjectId, term, body) => request("PUT", path(subjectId, term), body),
+
+  // POST /api/enrollments/{subjectId}/{term}/move：{ to, lectureCode } で学期を移す
+  moveEnrollment: (subjectId, term, body) => request("POST", `${path(subjectId, term)}/move`, body),
+
+  // DELETE /api/enrollments/{subjectId}/{term}
+  deleteEnrollment: (subjectId, term) => request("DELETE", path(subjectId, term)),
+
+  // 卒業判定（/api/judgment ができるまで画面の中で計算する）
+  getJudgment: async () => judgmentJson(await judgeInput()),
+
+  // 成績推移 1前〜4後（/api/grades ができるまで画面の中で計算する）
+  getGrades: async () => gradesJson(await judgeInput()),
+};
