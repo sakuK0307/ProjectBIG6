@@ -7,26 +7,28 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import func, select
 
 from back.db import db
-from back.enums import CourseType
 from back.models.catalog import (
     TERMS,
     CatalogCredit,
     CatalogLecture,
     CatalogLectureTime,
     CatalogSubject,
-    Profile,
     SubjectCategory,
 )
+
+from .profile_api import current_profile
 
 
 catalog_api = Blueprint("catalog_api", __name__, url_prefix="/api")
 
 
 def course_and_entrance():
-    profile = db.session.get(Profile, 1)
-    if profile is None:
-        return CourseType.ADVANCED.value, 2025
+    profile = current_profile()
     return profile.course_type, profile.entrance
+
+
+def latest_lecture_year():
+    return select(func.max(CatalogLecture.year)).correlate(None).scalar_subquery()
 
 
 @catalog_api.get("/subjects")
@@ -87,13 +89,12 @@ def get_lectures():
         .group_by(CatalogCredit.subject_id)
         .subquery()
     )
-    latest_year = select(func.max(CatalogLecture.year)).correlate(None).scalar_subquery()
     query = (
         select(CatalogLecture, CatalogSubject.name, course_credits.c.credits, CatalogLectureTime)
         .join(CatalogSubject, CatalogSubject.id == CatalogLecture.subject_id)
         .join(course_credits, course_credits.c.subject_id == CatalogLecture.subject_id)
         .outerjoin(CatalogLectureTime, CatalogLectureTime.lecture_id == CatalogLecture.id)
-        .where(CatalogLecture.year == latest_year)
+        .where(CatalogLecture.year == latest_lecture_year())
         .order_by(CatalogLecture.id)
     )
     if term is not None:
