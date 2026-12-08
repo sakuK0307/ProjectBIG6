@@ -169,8 +169,15 @@
           <p id="draft-plan-profile" role="status">
             履修設定を読み込み中…
           </p>
-          <label for="draft-term">学期</label>
-          <select id="draft-term" disabled></select>
+          <div class="draft-filters">
+            <label>学期 <select id="draft-term" disabled></select></label>
+            <label>クラス
+              <select id="draft-class" disabled>
+                <option value="A">Aクラス</option>
+                <option value="B">Bクラス</option>
+              </select>
+            </label>
+          </div>
           <p id="timetable-status" role="status">講義候補を読み込み中…</p>
         </header>
 
@@ -282,7 +289,6 @@
     </div>
 
     <ul id="course-options"></ul>
-    <button type="button" id="remove-course" hidden>登録を削除</button>
 
   </section>
 
