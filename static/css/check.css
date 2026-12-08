@@ -4,7 +4,6 @@
 
 /* ---- ページの幅（ほかのページより少し狭くして、目で追いやすくする） ---- */
 .container.check-page { max-width: 1080px; }
-.check-page > header { margin-bottom: 16px; }
 
 /* ---- 大事な数字 3 つ ---- */
 .check-stats {
