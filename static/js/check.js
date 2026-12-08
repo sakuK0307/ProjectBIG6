@@ -1,28 +1,14 @@
-// 卒業判定ページの動き。保存してある履修計画（修得した科目と、点数を入れていない予定の科目）で、
-// 進級・卒業の判定と、プログラムごとの修了要件を出す。計算は list-rules.js、データは list-api.js。
+// 卒業判定ページの動き。進級・卒業の判定、プログラムごとの修了要件、成績推移を出す。
+// 計算は Api.getJudgment・Api.getGrades（/api/judgment・/api/grades の形。今は judge.js が計算）。この画面は描くだけ。
 
-import { ListApi } from "./list-api.js";
-import { COURSE_TYPES, ENTRANCE, COURSE_TYPE, esc, summaryOf, readSavedPlan, makeContext, evaluate, judgments, gradeTrend, TERMS, TERM_LABEL } from "./list-rules.js";
+import { Api } from "./api.js";
+import { setupPdfImport } from "./pdf-import-ui.js";
+import { esc, TERM_LABEL } from "./utils.js";
 
 const $ = (id) => document.getElementById(id);
 
-// ==== はじめに：科目データと保存してある計画をサーバーから読む ====
-let data;
-let saved;
-try {
-  [data, saved] = await Promise.all([ListApi.getCourses(), ListApi.getPlan()]);
-} catch (e) {
-  $("checkSummary").textContent = `データを読み込めませんでした（${e.message}）。`;
-  throw e;
-}
-
-const byId = new Map(data.courses.map((c) => [c.id, c]));
-const state = readSavedPlan(saved, new Set(byId.keys()));
-
-const ctx = makeContext({
-  allCourses: data.courses, byId, plan: state.plan,
-  courseType: COURSE_TYPE, rules: data.rules,
-});
+let judgment;
+let trend;
 
 // ==== 部品（HTML を作るだけ） ====
 
@@ -33,24 +19,24 @@ const badge = (ok, text) => `<span class="status-badge ${ok ? "is-complete" : ""
 const statHtml = (label, value, unit) =>
   `<div class="check-stat"><span>${esc(label)}</span><strong>${value}</strong><small>${esc(unit)}</small></div>`;
 
-// 棒グラフ付きの 1 行（項目名・「1 / 10 単位」・棒・ひとこと）。足りていれば緑、足りなければ黄
+// 棒グラフ付きの 1 行（項目名・「1 / 10 単位」・棒）。足りていれば緑、足りなければ黄
 // less：少ない方がよいもの（残り科目数など）
-function barHtml({ label, got, need, unit = "", less = false, hint = "" }) {
+function barHtml({ label, got, need, from, unit = "", less = false }) {
   const ok = less ? got <= need : got >= need;
-  const value = less ? (ok ? 1 : need / got) : need ? Math.min(got / need, 1) : 1;
-  const count = less ? `${got} ${unit}（${need} 以内で可）` : `${got} / ${need} ${unit}`;
+  const count = less ? `${need} ${unit}以内で可` : `${got} / ${need} ${unit}`; // less は条件だけを出す
+  // 棒は条件を満たしたらいっぱい。less（〇以内）は、from（1 科目も取っていないとき）で空、need でいっぱい
+  const value = ok ? 1 : less ? Math.max(0, (from - got) / (from - need)) || 0 : need ? got / need : 1;
   return `<div class="check-bar ${ok ? "is-ok" : "is-short"}">
       <div class="check-bar-head"><span>${esc(label)}</span><b>${esc(count)}</b></div>
       <progress value="${value}" max="1" aria-label="${esc(label)} ${esc(count)}"></progress>
-      ${hint ? `<small>${esc(hint)}</small>` : ""}
     </div>`;
 }
 
 // 進級・卒業の判定 1 つ分
 function judgmentHtml(x) {
-  const text = x.ok ? (x.optional ? "認定" : "可") : x.optional ? "未認定" : "未充足";
+  const text = x.ok ? "可" : "未充足";
   // 卒業はプログラムごとの数字が多いので、ここでは一言（note）だけ。くわしくは下のプログラムごと
-  const bars = x.title === "卒業" ? "" : x.metrics.map((m) => barHtml(m)).join("");
+  const bars = x.id === "graduation" ? "" : x.metrics.map((m) => barHtml(m)).join("");
   return `<article class="requirements-card check-judge">
       <div class="check-card-head"><h3>${esc(x.title)}</h3>${badge(x.ok, text)}</div>
       ${bars}
@@ -67,59 +53,54 @@ const GROUPS = [
 ];
 
 // プログラムを選ぶボタン（項目がいくつそろったかの棒付き）
-function programTab({ p, name, rows, done, needed }, selected) {
+function programTab({ id: p, name, items: rows, done }, selected) {
   const met = rows.filter((r) => r.got >= r.need).length;
   return `<button type="button" class="check-tab ${selected ? "is-selected" : ""}" data-prog="${p}" aria-pressed="${selected}">
       <span class="check-tab-name"><b>${esc(p)}</b>${esc(name)}</span>
-      ${badge(done, done ? "修了" : `残り最低 ${needed} 科目`)}
+      ${badge(done, done ? "修了" : "未修了")}
       <progress value="${met}" max="${rows.length}" aria-label="${esc(p)} の修了要件 ${met} / ${rows.length} 項目"></progress>
       <small>修了要件 ${met} / ${rows.length} 項目</small>
     </button>`;
 }
 
 // 選んだプログラムの 9 項目
-function programDetail({ p, name, rows, m, done, needed }) {
+function programDetail({ id: p, name, items: rows, done }) {
   const groups = GROUPS.map(
     ([title, idx]) => `<section class="check-group">
         <h4>${esc(title)}</h4>
         ${idx
-          .map((i) => barHtml({ label: rows[i].label, got: rows[i].got, need: rows[i].need, unit: "単位", hint: m[i] ? `あと最低 ${m[i]} 科目` : "" }))
+          .map((i) => barHtml({ label: rows[i].label, got: rows[i].got, need: rows[i].need, unit: "単位" }))
           .join("")}
       </section>`,
   ).join("");
   return `<div class="check-card-head">
       <h3>${esc(p)}<small>${esc(name)}</small></h3>
-      ${badge(done, done ? "修了" : `残り最低 ${needed} 科目`)}
+      ${badge(done, done ? "修了" : "未修了")}
     </div>
     <div class="check-groups">${groups}</div>`;
 }
 
 // ==== 描く ====
-const all = evaluate(ctx, null);
-
-// 単位の合計（卒業要件に数える科目だけ。修得と予定に分ける）
-let earned = 0;
-let planned = 0;
-for (const [id, p] of Object.entries(state.plan)) {
-  const c = byId.get(id);
-  const s = summaryOf(p);
-  if (!ctx.isCounted(c)) continue;
-  if (s.earned) earned += c.credits;
-  else if (s.planned) planned += c.credits;
+// 上の「修得した単位・予定の単位」と、進級・卒業の判定カード 4 つを描く
+function renderSummary() {
+  $("checkSummary").innerHTML =
+    statHtml("修得した単位", judgment.summary.earnedUnits, "単位") +
+    statHtml("予定の単位", judgment.summary.plannedUnits, "単位");
+  $("judgeCards").innerHTML = judgment.judgments.map(judgmentHtml).join("");
 }
 
-$("checkProfile").textContent = `${ENTRANCE}年度入学・${COURSE_TYPES[COURSE_TYPE]}`;
-$("checkSummary").innerHTML =
-  statHtml("修得した単位", earned, "単位") +
-  statHtml("予定の単位", planned, "単位") +
-  statHtml("卒業まで残り最低", all.minNeeded, "科目");
-$("judgeCards").innerHTML = judgments(ctx).map(judgmentHtml).join("");
-
-// プログラム：最初は、卒業までの残りがいちばん少ないプログラムを開く
-let selected = all.programs.reduce((a, b) => (b.needed < a.needed ? b : a)).p;
+// プログラム：最初は、そろった修了要件がいちばん多いプログラムを開く
+let selected;
+// プログラムを選ぶボタン 4 つと、選んだプログラムの 9 項目を描く
 function renderPrograms() {
-  $("programTabs").innerHTML = all.programs.map((x) => programTab(x, x.p === selected)).join("");
-  $("programDetail").innerHTML = programDetail(all.programs.find((x) => x.p === selected));
+  const programs = judgment.programs;
+  if (!programs.some((program) => program.id === selected)) {
+    // そろった修了要件の数
+    const met = (x) => x.items.filter((r) => r.got >= r.need).length;
+    selected = programs.reduce((a, b) => (met(b) > met(a) ? b : a)).id;
+  }
+  $("programTabs").innerHTML = programs.map((x) => programTab(x, x.id === selected)).join("");
+  $("programDetail").innerHTML = programDetail(programs.find((x) => x.id === selected));
 }
 $("programTabs").addEventListener("click", (e) => {
   const tab = e.target.closest("[data-prog]");
@@ -127,68 +108,144 @@ $("programTabs").addEventListener("click", (e) => {
   selected = tab.dataset.prog;
   renderPrograms();
 });
-renderPrograms();
 
 // ==== 成績（学期ごとの表 2 つと、折れ線グラフ 4 つ） ====
 // いつも 1年前期〜4年後期の 8 学期を出す。点数が入っていない学期は「-」（グラフは点なし）
-const scored = gradeTrend(state.plan, byId, data.rules);
-const trend = TERMS.map((term) => scored.find((s) => s.term === term) ?? { term });
+// 値は Api.getGrades() の形（/api/grades と同じ。registeredCourses・cumulative.gpa など）のまま使う
 const fix = (v, d = 1) => (v == null ? "-" : v.toFixed(d));
 
-// 折れ線グラフ 1 つ（SVG）。lines：[{key, label, color}]、rules：赤い点線 [{y, label}]
+// ==== グラフ（Chart.js） ====
+// Chart.js は CDN から読む（1 回だけ）。読めなくても、表はそのまま出す
+let chartJs = null;
+// Chart.js を読み込む（2 回目からは 1 回目の結果を使う）
+const loadChartJs = () =>
+  (chartJs ||= import("https://cdn.jsdelivr.net/npm/chart.js@4/auto/+esm").then((m) => m.default));
+let charts = []; // 描いたグラフ（描き直すときに片付ける）
+
+// 折れ線グラフ 1 つの設定。lines：[{value, label, color}]（value は学期 1 つ分から値を取り出す関数）、rules：赤い点線 [{y, label}]
 function lineChart(title, { ymin, ymax, step, unit = "", digits = 1, lines, rules = [] }) {
-  const W = 320, H = 180, L = 34, R = 10, T = 12, B = 22;
-  const n = trend.length;
-  const x = (i) => L + (n === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (n - 1));
-  const y = (v) => T + ((ymax - Math.min(Math.max(v, ymin), ymax)) * (H - T - B)) / (ymax - ymin);
-  let g = "";
-  for (let v = ymin; v <= ymax + 1e-9; v += step)
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e8f0"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${+v.toFixed(1)}</text>`;
-  for (const r of rules)
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(r.y)}" y2="${y(r.y)}" stroke="#dc2626" stroke-dasharray="4 3"/><text x="${W - R}" y="${y(r.y) - 3}" text-anchor="end" fill="#dc2626">${esc(r.label)}</text>`;
-  trend.forEach((s, i) => (g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(s.term)}</text>`));
-  for (const ln of lines) {
-    const pts = trend.map((s, i) => [x(i), s[ln.key]]).filter(([, v]) => v != null);
-    g += `<polyline fill="none" stroke="${ln.color}" stroke-width="2" points="${pts.map(([px, v]) => `${px},${y(v)}`).join(" ")}"/>`;
-    g += pts.map(([px, v]) => `<circle cx="${px}" cy="${y(v)}" r="3" fill="${ln.color}"><title>${esc(ln.label)} ${v.toFixed(digits)}${unit}</title></circle>`).join("");
-  }
-  const legend = lines.map((l) => `<span><i style="background:${l.color}"></i>${esc(l.label)}</span>`).join("");
-  return `<figure class="requirements-card check-chart"><figcaption>${esc(title)}<span class="check-legend">${legend}</span></figcaption>
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${g}</svg></figure>`;
+  const datasets = [
+    ...lines.map((l) => ({
+      label: l.label,
+      data: trend.map((g) => (g.registeredCourses == null ? null : l.value(g))), // 点数がない学期は点なし
+      borderColor: l.color,
+      backgroundColor: l.color,
+      clip: false, // 上限ちょうど（修得率 100% など）の線と点が、グラフの枠で切れないように
+    })),
+    // 基準線（合格点・進級の単位数）は、全部の学期が同じ値の点線として描く
+    ...rules.map((r) => ({
+      label: r.label,
+      data: trend.map(() => r.y),
+      borderColor: "#dc2626",
+      borderDash: [4, 3],
+      borderWidth: 1,
+      pointRadius: 0,
+      pointHoverRadius: 0,
+      isRule: true,
+    })),
+  ];
+  return {
+    title,
+    config: {
+      type: "line",
+      data: { labels: trend.map((g) => g.term), datasets },
+      options: {
+        maintainAspectRatio: false,
+        layout: { padding: { top: 6 } }, // 上限ちょうどの点が見切れないよう、上に少し余白を取る
+        interaction: { mode: "index", intersect: false }, // 学期の上にカーソルを置くと、その学期の値をまとめて出す
+        scales: { y: { min: ymin, max: ymax, ticks: { stepSize: step } } },
+        plugins: {
+          legend: { labels: { boxHeight: 3 } }, // 基準線も凡例に出す（「合格 60」などの説明になる）
+          tooltip: {
+            filter: (item) => !item.dataset.isRule,
+            callbacks: { label: (item) => `${item.dataset.label} ${item.parsed.y.toFixed(digits)}${unit}` },
+          },
+        },
+      },
+    },
+  };
 }
 
-// 表 1 つ（行＝項目、列＝学期）
+// グラフをまとめて描く（前のグラフは片付けてから）
+async function drawCharts(specs) {
+  charts.forEach((chart) => chart.destroy());
+  charts = [];
+  const box = $("gradeCharts");
+  box.replaceChildren();
+  let Chart;
+  try {
+    Chart = await loadChartJs();
+  } catch (error) {
+    chartJs = null; // 次にもう一度読む
+    box.textContent = "グラフを表示できませんでした（Chart.js を読み込めませんでした）。";
+    console.error(error);
+    return;
+  }
+  for (const { title, config } of specs) {
+    const figure = document.createElement("figure");
+    figure.className = "requirements-card check-chart";
+    figure.innerHTML = `<figcaption>${esc(title)}</figcaption><div class="check-chart-box"><canvas role="img" aria-label="${esc(title)}"></canvas></div>`;
+    box.appendChild(figure);
+    charts.push(new Chart(figure.querySelector("canvas"), config));
+  }
+}
+
+// 表 1 つ（行＝項目、列＝学期）。rows：[[項目名, 学期 1 つ分から値を出す関数], …]
 function termTable(title, rows) {
-  const head = trend.map((s) => `<th>${esc(TERM_LABEL(s.term))}</th>`).join("");
-  const body = rows.map(([label, f]) => `<tr><th>${esc(label)}</th>${trend.map((s) => `<td>${s.regCount == null ? "-" : f(s)}</td>`).join("")}</tr>`).join("");
+  const head = trend.map((g) => `<th>${esc(TERM_LABEL(g.term))}</th>`).join("");
+  const body = rows.map(([label, f]) => `<tr><th>${esc(label)}</th>${trend.map((g) => `<td>${g.registeredCourses == null ? "-" : f(g)}</td>`).join("")}</tr>`).join("");
   return `<div class="requirements-card check-table"><h3>${esc(title)}</h3>
       <div class="check-scroll"><table><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 
-{
-  const adv = data.rules.judgments.advance.units;
+// 成績の表 2 つ（その学期だけ・入学からの累積）と、折れ線グラフ 4 つを描く
+function renderGrades() {
+  // 進級に必要な単位数（グラフの赤い点線）。判定の「3年次への進級」の「単位数」から取る
+  const adv = judgment.judgments.find((j) => j.id === "advance")?.metrics.find((m) => m.unit === "単位")?.need ?? 62;
   $("gradeTables").innerHTML =
     termTable("その学期だけ", [
-      ["GPA", (s) => fix(s.gpa, 2)],
-      ["登録科目数", (s) => s.regCount],
-      ["登録単位数", (s) => s.regUnits],
-      ["修得単位数", (s) => s.earnedUnits],
-      ["科目修得率", (s) => `${fix(s.passRate, 0)}%`],
-      ["平均点", (s) => fix(s.avg)],
+      ["GPA", (g) => fix(g.gpa, 2)],
+      ["登録科目数", (g) => g.registeredCourses],
+      ["登録単位数", (g) => g.registeredUnits],
+      ["修得単位数", (g) => g.earnedUnits],
+      ["科目修得率", (g) => `${fix(g.passRate, 0)}%`],
+      ["平均点", (g) => fix(g.average)],
     ]) +
     termTable("入学からの累積", [
-      ["学年", (s) => `${s.grade} 年`],
-      ["通算 GPA", (s) => fix(s.cumGpa, 2)],
-      ["修得単位数", (s) => s.cumEarnedUnits],
-      ["科目修得率", (s) => `${fix(s.cumPassRate, 0)}%`],
-      ["平均点", (s) => fix(s.cumAvg)],
-      ["成績概況", (s) => s.status],
+      ["通算 GPA", (g) => fix(g.cumulative.gpa, 2)],
+      ["修得単位数", (g) => g.cumulative.earnedUnits],
+      ["科目修得率", (g) => `${fix(g.cumulative.passRate, 0)}%`],
+      ["平均点", (g) => fix(g.cumulative.average)],
+      ["成績概況", (g) => g.cumulative.status],
     ]);
-  const now = { key: "", label: "当期", color: "#3b82f6" };
-  const cum = { key: "", label: "累積", color: "#d58a30" };
-  $("gradeCharts").innerHTML =
-    lineChart("GPA", { ymin: 0, ymax: 4.3, step: 1, digits: 2, lines: [{ ...now, key: "gpa" }, { ...cum, key: "cumGpa", label: "通算" }] }) +
-    lineChart("登録科目の平均点", { ymin: 40, ymax: 100, step: 10, unit: "点", lines: [{ ...now, key: "avg" }, { ...cum, key: "cumAvg" }], rules: [{ y: 60, label: "合格 60" }] }) +
-    lineChart("科目修得率", { ymin: 0, ymax: 100, step: 20, unit: "%", digits: 0, lines: [{ ...now, key: "passRate" }, { ...cum, key: "cumPassRate" }] }) +
-    lineChart("修得単位数（累積）", { ymin: 0, ymax: 130, step: 20, unit: "単位", digits: 0, lines: [{ key: "cumEarnedUnits", label: "累積", color: "#279c75" }], rules: [{ y: adv, label: `進級 ${adv}` }] });
+  const now = { label: "当期", color: "#3b82f6" };
+  const cum = { label: "累積", color: "#d58a30" };
+  drawCharts([
+    lineChart("GPA", { ymin: 0, ymax: 4.3, step: 1, digits: 2, lines: [{ ...now, value: (g) => g.gpa }, { ...cum, value: (g) => g.cumulative.gpa, label: "通算" }] }),
+    lineChart("登録科目の平均点", { ymin: 40, ymax: 100, step: 10, unit: "点", lines: [{ ...now, value: (g) => g.average }, { ...cum, value: (g) => g.cumulative.average }], rules: [{ y: 60, label: "合格 60" }] }),
+    lineChart("科目修得率", { ymin: 0, ymax: 100, step: 20, unit: "%", digits: 0, lines: [{ ...now, value: (g) => g.passRate }, { ...cum, value: (g) => g.cumulative.passRate }] }),
+    lineChart("修得単位数（累積）", { ymin: 0, ymax: 130, step: 20, unit: "単位", digits: 0, lines: [{ value: (g) => g.cumulative.earnedUnits, label: "累積", color: "#279c75" }], rules: [{ y: adv, label: `進級 ${adv}` }] }),
+  ]);
+}
+
+// 判定と成績を読み直して、ページ全体を描き直す（最初と、PDF を取り込んだあとに呼ぶ）
+async function refresh() {
+  // 判定は、点数が入った科目と、設定の「予定を含める範囲」までの履修予定で数える（メニューのカードと同じ）
+  const profile = await Api.getProfile();
+  const [nextJudgment, grades] = await Promise.all([Api.getJudgment({ planUntil: profile.planUntil }), Api.getGrades()]);
+  judgment = nextJudgment;
+  trend = grades;
+  renderSummary();
+  renderPrograms();
+  renderGrades();
+}
+
+setupPdfImport({
+  refresh,
+  notify(message) { $("pdfImportStatus").textContent = message; },
+});
+try {
+  await refresh();
+} catch (error) {
+  $("checkSummary").textContent = `データを読み込めませんでした（${error.message}）。`;
 }

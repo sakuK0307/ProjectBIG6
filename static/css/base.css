@@ -1,0 +1,306 @@
+/* 全ページ共通の土台（templates/base.html）の見た目。
+   ヘッダー・☰ メニュー（卒業要件カードが入る）・ヘッダーの設定（✎ で開く窓）。
+   static/style.css・static/header.css の後に読み、ページごとの CSS（list.css など）より前に読む。
+   index.html（履修下書き）から変えたところは docs/他の人のコードからの変更点.md に書いてある。
+   並び：ページ切り替えの動き → ヘッダー → ☰ メニュー → ヘッダーの設定 */
+
+/* ==== ページ切り替えの動き（ページを移るとき、ヘッダーがふわっと切り替わる） ==== */
+
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-group(*) {
+  animation-duration: 160ms;
+  animation-timing-function: ease-out;
+}
+
+/* 動きを減らす設定の人には出さない */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition {
+    display: none;
+  }
+}
+
+/* ページ本文の見出し */
+.page-head { margin-bottom: 24px; }
+.page-head h1 { margin: 0 0 8px; font-size: 2rem; }
+.page-head p { margin: 0; font-size: 1rem; }
+
+@media (max-width: 480px) {
+  .page-head h1 { font-size: 1.5rem; }
+}
+
+/* ==== ヘッダー（ロゴ・ページのリンク・右のボタン） ==== */
+
+/* 左にロゴ、真ん中にリンク、右にボタン。画面の上に固定する */
+.timetable-header {
+  view-transition-name: project-header;
+  position: sticky;
+  top: 0;
+  z-index: 1002;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 4px 16px;
+  margin-bottom: 0;
+  padding: 8px max(24px, calc((100% - 1392px) / 2));
+  font-family: system-ui, sans-serif;
+  line-height: 1.4;
+}
+
+.timetable-header .logo {
+  justify-self: start;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.timetable-header .navigation {
+  gap: 4px;
+  margin: 0;
+}
+
+/* 押しやすいように高さ 44px 以上 */
+.timetable-header .navigation a,
+.timetable-header .menu-button {
+  display: inline-grid;
+  min-height: 44px;
+  place-items: center;
+  border-radius: 4px;
+}
+
+.timetable-header .navigation a {
+  position: relative;
+  padding: 8px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* 今いるページのリンク（色を変えて、下に線を引く） */
+.timetable-header .navigation a[aria-current="page"] {
+  background: #24366a;
+  color: #fff;
+  font-weight: 600;
+}
+
+.timetable-header .navigation a[aria-current="page"]::after {
+  position: absolute;
+  inset: auto 12px 3px;
+  height: 2px;
+  border-radius: 4px;
+  background: #93c5fd;
+  content: "";
+}
+
+/* ☰ メニューのボタン */
+.timetable-header .menu-button {
+  display: inline-flex;
+  justify-self: end;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid #7787aa;
+  font-size: 14px;
+}
+
+.timetable-header .menu-button span {
+  font-size: 18px;
+}
+
+.timetable-header .menu-button:hover,
+.timetable-header .menu-button[aria-expanded="true"] {
+  background: #334155;
+}
+
+.timetable-header :is(a, button):focus-visible {
+  outline: 2px solid #bfdbfe;
+  outline-offset: 2px;
+}
+
+/* 狭い画面では、ロゴとボタンの下にリンクを並べる */
+@media (max-width: 900px) {
+  .timetable-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 8px 12px 4px;
+  }
+
+  .timetable-header .navigation {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding-top: 4px;
+    border-top: 1px solid #3b4d7c;
+  }
+
+  .timetable-header .navigation a {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+
+/* ==== ☰ メニュー（サイドバー。中に卒業要件カードが入る） ====
+   サイドバーはヘッダーの下から出す（ヘッダーに重ならない）。
+   開いたら、ページの中身はサイドバーの分だけ右を空ける（中身が真ん中に寄り直さない） */
+
+:root {
+  --sidebar-width: min(340px, 90vw); /* カードが入る幅 */
+  --header-h: 60px; /* 実際の高さは static/js/base.js が入れる */
+}
+
+.sidebar {
+  top: var(--header-h);
+  height: calc(100vh - var(--header-h));
+  padding: 8px 16px 24px;
+  overflow-y: auto;
+}
+
+/* メニューの中のカードは、影と余白を消す */
+.sidebar .sidebar-requirements {
+  padding: 0;
+  box-shadow: none;
+}
+
+/* header.css の「main の幅を縮める」をやめて、右の余白だけ空ける */
+body.menu-open main.container {
+  width: auto;
+}
+
+/* 広い画面だけ、右をサイドバーの分だけ空ける（左端は base.js が開く直前の位置に保つ）。
+   狭い画面（スマホ）は中身の上にサイドバーを重ねる */
+@media (min-width: 900px) {
+  body.menu-open main.container {
+    margin-right: var(--sidebar-width);
+  }
+}
+
+main.container {
+  transition: margin-right 0.3s ease;
+}
+
+/* ==== ヘッダーの設定（今の入学年度・コース・クラスと ✎。動きは static/js/settings.js） ==== */
+
+/* 設定の表示・✎・☰ を右に並べる */
+.timetable-header .header-actions {
+  display: flex;
+  justify-self: end;
+  align-items: center;
+  gap: 8px;
+}
+
+.timetable-header .profile-chip {
+  color: #e2e8f0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.timetable-header :is(.settings-button, .header-pdf-button) {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid #7787aa;
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.timetable-header :is(.settings-button, .header-pdf-button):hover {
+  background: #334155;
+}
+
+.timetable-header .header-pdf-button {
+  padding-inline: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.timetable-header .header-pdf-button:disabled { opacity: .6; cursor: wait; }
+
+/* スマホ幅では入りきらないので ✎ だけにする */
+@media (max-width: 600px) {
+  .timetable-header .profile-chip {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .timetable-header { padding-inline: 8px; column-gap: 8px; }
+  .timetable-header .logo { font-size: 16px; }
+  .timetable-header .header-actions { gap: 6px; }
+}
+
+/* ✎ で開く窓 */
+.settings-dialog {
+  width: min(360px, 90vw);
+  padding: 20px 24px;
+  border: none;
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 25%);
+  font-family: system-ui, sans-serif;
+}
+
+.settings-dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.settings-dialog h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.settings-dialog label {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  font-weight: 600;
+}
+
+.settings-dialog select {
+  padding: 6px 8px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.settings-note {
+  margin: 4px 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.settings-error {
+  margin: 8px 0;
+  color: #b91c1c;
+  font-size: 14px;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.settings-actions button {
+  padding: 6px 16px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-actions .primary {
+  border-color: #1e3a8a;
+  background: #1e3a8a;
+  color: #fff;
+}
+
+

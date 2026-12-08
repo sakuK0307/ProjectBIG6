@@ -1,0 +1,26 @@
+/* PDF の取り込み内容を確かめる窓 */
+.import-actions button {
+  min-height: 40px; padding: 8px 16px; font: inherit; font-weight: 600; color: #263248;
+  border: 1px solid #cdd9e8; border-radius: 4px; background: #fff; cursor: pointer;
+}
+.import-actions button:hover { background: #edf4ff; border-color: #7198cb; }
+.import-actions .primary {background: #edf4ff; border: 2px solid #3b82f6; }
+.import-actions .primary:hover { background: #dbe8ff; border-color: #3b82f6; }
+.import-actions button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+
+.import-dialog {
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0;
+  font-size: 14px;
+  border: none; border-radius: 4px; background: #fff; color: #263248; box-shadow: 0 4px 24px #0000001a;
+}
+.import-dialog:focus { outline: none; }
+.import-dialog::backdrop { background: #26324859; }
+.import-body { display: flex; flex-direction: column; gap: 8px; padding: 24px; max-height: calc(100vh - 48px); }
+.import-body h2 { margin: 0 0 4px; font-size: 18px; }
+.import-meta { margin: 0; color: #64748b; font-size: 13px; }
+.import-table-wrap { overflow: auto; min-height: 0; flex: 1; margin-top: 8px; border: 1px solid #e2e8f0; border-radius: 4px; }
+.import-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.import-table th, .import-table td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
+.import-table thead th { position: sticky; top: 0; background: #dce4ef; }
+.import-table tr.is-ng { color: #94a3b8; background: #f5f7fb; }
+.import-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
