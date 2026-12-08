@@ -131,8 +131,10 @@ function fillSelects(row) {
   });
 }
 
+// 検索用に文字をそろえる（全角・半角と大文字・小文字の違いをなくす）
 const searchText = (value) => value.normalize("NFKC").toLowerCase();
 
+// 科目が検索語にすべて当てはまるか（科目名・部門・区分・標準学期・プログラム指定と、「2単位」のような単位数で探す）
 function matchesSearch(course, terms) {
   if (!terms.length) return true;
   const marks = Object.entries(course.marks)
@@ -149,6 +151,7 @@ function matchesSearch(course, terms) {
 }
 
 const DEPARTMENT_ORDER = ["総合基礎部門", "専門教育部門"];
+// 一覧全体を描く（検索語で絞り込み、部門ごとに見出しを付けて並べる）
 function renderList() {
   const terms = searchText(courseSearch.value).split(/\s+/).filter(Boolean);
   const departments = new Map(DEPARTMENT_ORDER.map((dept) => [dept, []]));
@@ -254,6 +257,7 @@ list.addEventListener("click", async (e) => {
 });
 
 setupPdfImport({
+  // PDF を取り込んだあと：履修を読み直して一覧を描き直す
   async refresh() {
     state.enrollments = await Api.getEnrollments();
     renderList();

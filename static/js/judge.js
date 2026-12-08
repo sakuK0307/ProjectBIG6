@@ -10,6 +10,7 @@ export const PROGRAMS = [
   ["HM", "ヒューマン・メディア"],
   ["NS", "ネットワークシステム"],
 ];
+// 回の並びを学期の早い順に並べ替える（並べ替えた配列をそのまま返す）
 const sortAttempts = (list) => list.sort((x, y) => termIndex(x.term) - termIndex(y.term));
 export const fmtCredit = (n) => String(n); // トップページのカードが使う（list-rules.js 経由）
 
@@ -31,10 +32,15 @@ export function summaryOf(p) {
 
 // ==== 本物の API の形 → 計算で使う形 ====
 
+// 成績概況で「専門」の単位に数える科目か。情報工学基礎科目・情報工学専門科目のうち、自由科目でないもの
+// （/api/subjects の isMajor と同じ結果になる。DB の is_major 列を使わずに、group と kind から決める）
+const MAJOR_GROUPS = ["情報工学基礎科目", "情報工学専門科目"];
+const isMajor = (s) => MAJOR_GROUPS.includes(s.group) && s.kind !== "自由";
+
 // /api/subjects の 1 科目 → 計算用の科目（id は文字列、集計枠は req）
 const courseOf = (s) => ({
   id: String(s.id), name: s.name, credits: s.credits, kind: s.kind,
-  req: s.categories ?? [], dsai: !!s.isDsai, major: !!s.isMajor, courseType: "both",
+  req: s.categories ?? [], major: isMajor(s), courseType: "both",
 });
 
 // /api/enrollments の配列 → { 科目ID: { attempts: [{ term, score }] } }
@@ -47,6 +53,8 @@ function planOf(enrollments) {
 
 // ==== 画面に渡す形（docs/作る予定のAPI.md の /api/judgment・/api/grades と同じ形） ====
 
+// 卒業判定を /api/judgment と同じ形で返す：
+// { summary: 修得・予定の単位, judgments: 判定 4 つ, programs: プログラムごとの 9 項目 }
 export function judgmentJson({ subjects, enrollments, profile, rules }) {
   const allCourses = subjects.map(courseOf);
   const byId = new Map(allCourses.map((c) => [c.id, c]));
@@ -78,6 +86,7 @@ export function judgmentJson({ subjects, enrollments, profile, rules }) {
   };
 }
 
+// 成績推移を /api/grades と同じ形で返す（1前〜4後 の 8 学期。点数がない学期は { term } だけ）
 export function gradesJson({ subjects, enrollments, rules }) {
   const byId = new Map(subjects.map(courseOf).map((c) => [c.id, c]));
   const scored = gradeTrend(planOf(enrollments), byId, rules);
@@ -134,6 +143,7 @@ const inCourseType = (c, type) => c.courseType === "both" || c.courseType === ty
 // 判定に使う材料をまとめる（entrance：入学年度。2024〜2026 年度は判定の決まりが同じなので、今は計算に使わない）
 export function makeContext({ allCourses, byId, plan, courseType, entrance, rules }) {
   const courses = allCourses.filter((c) => inCourseType(c, courseType));
+  // 卒業要件に数える科目か（このコースの科目で、自由科目でない）
   const isCounted = (c) =>
     !!c && inCourseType(c, courseType) && c.kind !== "自由";
   return { byId, plan, courseType, entrance, requirements: rules.requirements[courseType], rules, courses, isCounted };
@@ -147,6 +157,7 @@ export function evaluate(ctx, upto) {
     .filter((x) => ctx.isCounted(x.c) && (x.s.earned || x.s.planned))
     .filter((x) => x.s.countTerm != null && termIndex(x.s.countTerm) <= limit);
   const countedIds = new Set(counted.map((x) => x.c.id));
+  // その集計枠（"総選"・"PC◎" など）に入る科目の単位の合計
   const sumReq = (key) => counted.filter((x) => x.c.req.includes(key)).reduce((s, x) => s + x.c.credits, 0);
   const requiredMissing = ctx.courses.filter((c) => c.req.includes("必") && !countedIds.has(c.id)).length;
 
@@ -180,12 +191,11 @@ export function evaluate(ctx, upto) {
     minNeeded: Math.min(...programs.map((x) => x.needed)),
     totalUnits: sumReq("総計") + sumReq("専計"), // 卒業要件に数える単位の合計
     infoBasic: counted.filter((x) => x.c.req.includes("基礎")).length, // 情報工学基礎科目の数
-    dsai: counted.filter((x) => x.c.dsai).length, // DS・AI サブカリキュラムの対象科目の数
   };
 }
 
-// 進級・研究ゼミナール・卒業研究着手・卒業・DS・AI の判定（rules.judgments の条件で）
-// 返すもの：[{ id, title, ok, optional?, note, metrics: [{ label, got, need, unit, less? }] }]
+// 進級・研究ゼミナール・卒業研究着手・卒業の判定（rules.judgments の条件で）
+// 返すもの：[{ id, title, ok, note, metrics: [{ label, got, need, unit, less? }] }]
 // less：少ない方がよいもの（残り科目数など）。from：1 科目も取っていないときの値（棒の出発点）
 function judgments(ctx) {
   const J = ctx.rules.judgments;
@@ -246,19 +256,12 @@ function judgments(ctx) {
         unit: "項目",
       })),
     },
-    {
-      id: "dsai",
-      title: "DS・AI サブカリキュラム",
-      ok: all.dsai >= J.dsai.courses,
-      optional: true,
-      note: "登録した人だけ",
-      metrics: [{ label: "対象科目", got: all.dsai, need: J.dsai.courses, unit: "科目" }],
-    },
   ];
 }
 
 // ---- 成績（卒業判定 Excel の「成績推移」シート。点数が入っている回だけを使う） ----
 
+// 合計・平均（空なら null）
 const sum = (xs) => xs.reduce((a, v) => a + v, 0);
 const mean = (xs) => (xs.length ? sum(xs) / xs.length : null);
 const rate = (a, b) => (b ? (a / b) * 100 : null); // 割合（%）

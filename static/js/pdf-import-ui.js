@@ -4,6 +4,8 @@ import { esc, TERM_LABEL } from "./utils.js";
 
 const registrationCatalogYear = 2026;
 
+// ヘッダーの「PDF」ボタンと取り込みの窓を動くようにする。
+// refresh：取り込んだあとにページを描き直す関数、notify：結果の知らせを出す関数（ページごとに渡す）
 export function setupPdfImport({ refresh, notify }) {
   // ==== PDF から読み込む（読み取り結果を窓で確かめてから、チェックした行だけ入れる） ====
   const byId = (id) => document.getElementById(id);
@@ -12,8 +14,10 @@ export function setupPdfImport({ refresh, notify }) {
   const importBody = byId("importBody");
   let importResult = null;
 
+  // 窓を閉じるだけのボタン
   const closeButton = (label = "閉じる") => `<div class="import-actions"><button value="cancel">${label}</button></div>`;
 
+  // 表の「学期」と「結果（成績一覧表）／日時（通知書）」の 2 マス
   function timingCells(row, registration) {
     const term = row.term ? TERM_LABEL(row.term) : "—";
     if (!registration) {
@@ -21,7 +25,7 @@ export function setupPdfImport({ refresh, notify }) {
       return `<td>${term}</td><td>${esc(result)}</td>`;
     }
     const slots = row.slots.map(({ day, period }) => `${day}曜${period}限`).join("・");
-    return `<td>${term}</td><td>${esc(row.problem || slots || "時間割枠外")}</td>`;
+    return `<td>${term}</td><td>${esc(row.problem || (row.noLecture ? "時間割にないため科目と学期だけ取り込みます" : slots || "時間割枠外"))}</td>`;
   }
 
   importButton.addEventListener("click", () => byId("pdfInput").click());
@@ -58,7 +62,7 @@ export function setupPdfImport({ refresh, notify }) {
     const registration = r.kind === "registration";
     const documentName = registration ? "履修登録確認通知書" : "試験成績一覧表";
     const description = registration
-      ? `${r.timetableYear}年度の時間割と一致する講義を取り込みます。同じ科目・学期の講義は置き換え、点数は保持します。`
+      ? `${r.timetableYear}年度の時間割と一致する講義を取り込みます。一致しない講義は、科目名が合えば科目と学期だけ（講義未定）取り込みます。同じ科目・学期の記録は置き換え、点数は保持します。`
       : "選んだ科目の点数を反映します。同じ科目・学期の点数は上書きします。「履修中」は、履修記録がない場合に予定として追加します。";
     importBody.innerHTML = `
       <h2 id="importTitle">${documentName}の読み取り結果</h2>
@@ -103,6 +107,8 @@ export function setupPdfImport({ refresh, notify }) {
     }
   });
 
+  // チェックした行を保存する。通知書は講義（点数は今のまま）、成績一覧表は点数（講義は今のまま）。
+  // 全部送り終わったら、ページを描き直して、何件取り込めたかを知らせる
   async function save(kind, rows) {
     const sends = [];
     const enrollments = await Api.getEnrollments();
@@ -112,7 +118,7 @@ export function setupPdfImport({ refresh, notify }) {
       if (kind === "registration") {
         sends.push(Api.putEnrollment(id, x.term, {
           score: same?.score ?? null,
-          lectureCode: x.lectureCode,
+          lectureCode: x.noLecture ? (same?.lectureCode ?? null) : x.lectureCode,
         }));
       } else if (same) {
         if (x.score != null) sends.push(Api.putEnrollment(id, x.term, {

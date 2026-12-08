@@ -1,12 +1,13 @@
 // ☰ メニューの中の卒業要件カード（templates/base.html のカード）を描く。
-// static/src/graduation-requirements.js（トップページのカード）と同じ見た目で、
-// 計算はせず、api.js の結果を描くだけ：
-//   Api.getJudgment() … プログラムごとの 9 項目（修得＋予定で数える。バックに API ができるまでは judge.js が計算）
-//   Api.getProfile()  … コース
+// トップページのカード（static/src/graduation-requirements.js）をもとにして、同じ見た目・同じ数え方にした。
+// 違いはデータの取り方だけ：
+//   Api.getJudgment({ planUntil }) … 点数が入った科目と、設定の学期までの履修予定で数えたプログラムごとの 9 項目
+//   Api.getSubjects() … 項目ごとの「対象科目」（科目の categories）
+//   Api.getProfile()  … コースと、予定を含める範囲（planUntil）
 // 履修が変わったら（list.js が "enrollments-changed" を送る）、判定だけ読み直して描き直す。
 
 import { Api } from "./api.js";
-import { COURSE_TYPES } from "./utils.js";
+import { COURSE_TYPES, REQS, TERM_LABEL } from "./utils.js";
 
 const card = document.querySelector(".sidebar-requirements");
 const programSelect = document.getElementById("requirements-program");
@@ -15,27 +16,44 @@ const status = document.getElementById("requirements-status");
 const note = document.getElementById("requirements-note");
 const shortfalls = document.getElementById("requirements-shortfalls");
 const items = card ? [...card.querySelectorAll(".credit-item")] : [];
+const programKeys = new Set(["◎", "※", "○"]);
 
+// 判定・科目・設定を読んでカードを描き、プログラムの切り替えと履修の変更に合わせて描き直すようにする
 async function load() {
   if (!card || !programSelect) return; // カードを出さないページ
   try {
-    const [judgment, profile] = await Promise.all([
-      Api.getJudgment(), Api.getProfile(),
-    ]);
+    const [subjects, profile] = await Promise.all([Api.getSubjects(), Api.getProfile()]);
+    const judgment = await Api.getJudgment({ planUntil: profile.planUntil });
     let programs = judgment.programs;
     for (const p of programs) programSelect.add(new Option(`${p.id} — ${p.name}`, p.id));
     programSelect.value = programs.some((p) => p.id === "DE") ? "DE" : programs[0].id;
 
-    function render() {
-      const program = programs.find((p) => p.id === programSelect.value);
-      profileText.textContent = `${program.name}（${program.id}）／ ${COURSE_TYPES[profile.courseType]}`;
-      status.textContent = program.done ? "充足" : "未充足";
-      status.classList.toggle("is-complete", program.done);
-      shortfalls.replaceChildren();
-      shortfalls.parentElement.hidden = program.done;
+    // 項目ごとの「対象科目」の欄（合計の 2 項目には付けない）
+    const counted = subjects.filter((s) => s.kind !== "自由");
+    const subjectLists = items.map((item, index) => {
+      const [, key] = REQS[index];
+      if (key === "総計" || key === "専計") return null;
 
-      program.items.forEach(({ label, need, got }, i) => {
-        const item = items[i];
+      const details = document.createElement("details");
+      details.className = "credit-subjects";
+      const summary = document.createElement("summary");
+      summary.textContent = "対象科目";
+      const list = document.createElement("ul");
+      details.append(summary, list);
+      item.appendChild(details);
+      return list;
+    });
+
+    // 選んでいるプログラムの 9 項目・不足単位数・対象科目を描く
+    function render() {
+      const { id: p, name, items: rows, done } = programs.find((x) => x.id === programSelect.value);
+      profileText.textContent = `${name}（${p}）／ ${COURSE_TYPES[profile.courseType]}`;
+      status.textContent = done ? "充足" : "未充足";
+      status.classList.toggle("is-complete", done);
+      shortfalls.replaceChildren();
+      shortfalls.parentElement.hidden = done;
+      rows.forEach(({ label, need, got }, index) => {
+        const item = items[index];
         if (!item) return;
         const progress = item.querySelector("progress");
         progress.max = need || 1;
@@ -48,10 +66,21 @@ async function load() {
           shortfalls.appendChild(li);
         }
 
+        const list = subjectLists[index];
+        if (!list) return;
+        const [, key] = REQS[index];
+        const requirement = programKeys.has(key) ? p + key : key;
+        const names = counted.filter((s) => s.categories.includes(requirement)).map((s) => s.name);
+        list.replaceChildren(...names.map((text) => {
+          const li = document.createElement("li");
+          li.textContent = text;
+          return li;
+        }));
+        list.parentElement.hidden = names.length === 0;
       });
     }
 
-    note.textContent = "履修予定の科目も判定に含めています。";
+    note.textContent = `${TERM_LABEL(profile.planUntil)}までの履修予定を含めています（設定で変えられます）。`;
     render();
     programSelect.disabled = false;
     programSelect.addEventListener("change", render);
@@ -61,7 +90,7 @@ async function load() {
     window.addEventListener("enrollments-changed", async () => {
       const mine = ++latest;
       try {
-        const next = await Api.getJudgment();
+        const next = await Api.getJudgment({ planUntil: profile.planUntil });
         if (mine !== latest) return;
         programs = next.programs;
         render();
@@ -71,7 +100,7 @@ async function load() {
     });
   } catch (error) {
     status.textContent = "表示できません";
-    note.textContent = "卒業要件を読み込めませんでした。";
+    note.textContent = "科目データまたは履修計画を読み込めませんでした。";
     console.error(error);
   }
 }

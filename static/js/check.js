@@ -34,7 +34,7 @@ function barHtml({ label, got, need, from, unit = "", less = false }) {
 
 // 進級・卒業の判定 1 つ分
 function judgmentHtml(x) {
-  const text = x.ok ? (x.optional ? "認定" : "可") : x.optional ? "未認定" : "未充足";
+  const text = x.ok ? "可" : "未充足";
   // 卒業はプログラムごとの数字が多いので、ここでは一言（note）だけ。くわしくは下のプログラムごと
   const bars = x.id === "graduation" ? "" : x.metrics.map((m) => barHtml(m)).join("");
   return `<article class="requirements-card check-judge">
@@ -81,6 +81,7 @@ function programDetail({ id: p, name, items: rows, done }) {
 }
 
 // ==== 描く ====
+// 上の「修得した単位・予定の単位」と、進級・卒業の判定カード 4 つを描く
 function renderSummary() {
   $("checkSummary").innerHTML =
     statHtml("修得した単位", judgment.summary.earnedUnits, "単位") +
@@ -90,9 +91,11 @@ function renderSummary() {
 
 // プログラム：最初は、そろった修了要件がいちばん多いプログラムを開く
 let selected;
+// プログラムを選ぶボタン 4 つと、選んだプログラムの 9 項目を描く
 function renderPrograms() {
   const programs = judgment.programs;
   if (!programs.some((program) => program.id === selected)) {
+    // そろった修了要件の数
     const met = (x) => x.items.filter((r) => r.got >= r.need).length;
     selected = programs.reduce((a, b) => (met(b) > met(a) ? b : a)).id;
   }
@@ -108,91 +111,130 @@ $("programTabs").addEventListener("click", (e) => {
 
 // ==== 成績（学期ごとの表 2 つと、折れ線グラフ 4 つ） ====
 // いつも 1年前期〜4年後期の 8 学期を出す。点数が入っていない学期は「-」（グラフは点なし）
-// API の形（registeredCourses・cumulative など）を、表とグラフで使う短い名前にする
-const gradeTrend = (grades) => grades.map((g) =>
-  g.registeredCourses == null
-    ? { term: g.term }
-    : {
-        term: g.term,
-        grade: g.grade,
-        regCount: g.registeredCourses,
-        regUnits: g.registeredUnits,
-        earnedUnits: g.earnedUnits,
-        avg: g.average,
-        gpa: g.gpa,
-        passRate: g.passRate,
-        cumEarnedUnits: g.cumulative.earnedUnits,
-        cumAvg: g.cumulative.average,
-        cumGpa: g.cumulative.gpa,
-        cumPassRate: g.cumulative.passRate,
-        status: g.cumulative.status,
-      },
-);
+// 値は Api.getGrades() の形（/api/grades と同じ。registeredCourses・cumulative.gpa など）のまま使う
 const fix = (v, d = 1) => (v == null ? "-" : v.toFixed(d));
 
-// 折れ線グラフ 1 つ（SVG）。lines：[{key, label, color}]、rules：赤い点線 [{y, label}]
+// ==== グラフ（Chart.js） ====
+// Chart.js は CDN から読む（1 回だけ）。読めなくても、表はそのまま出す
+let chartJs = null;
+// Chart.js を読み込む（2 回目からは 1 回目の結果を使う）
+const loadChartJs = () =>
+  (chartJs ||= import("https://cdn.jsdelivr.net/npm/chart.js@4/auto/+esm").then((m) => m.default));
+let charts = []; // 描いたグラフ（描き直すときに片付ける）
+
+// 折れ線グラフ 1 つの設定。lines：[{value, label, color}]（value は学期 1 つ分から値を取り出す関数）、rules：赤い点線 [{y, label}]
 function lineChart(title, { ymin, ymax, step, unit = "", digits = 1, lines, rules = [] }) {
-  const W = 320, H = 180, L = 34, R = 10, T = 12, B = 22;
-  const n = trend.length;
-  const x = (i) => L + (n === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (n - 1));
-  const y = (v) => T + ((ymax - Math.min(Math.max(v, ymin), ymax)) * (H - T - B)) / (ymax - ymin);
-  let g = "";
-  for (let v = ymin; v <= ymax + 1e-9; v += step)
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e8f0"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${+v.toFixed(1)}</text>`;
-  for (const r of rules)
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(r.y)}" y2="${y(r.y)}" stroke="#dc2626" stroke-dasharray="4 3"/><text x="${W - R}" y="${y(r.y) - 3}" text-anchor="end" fill="#dc2626">${esc(r.label)}</text>`;
-  trend.forEach((s, i) => (g += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(s.term)}</text>`));
-  for (const ln of lines) {
-    const pts = trend.map((s, i) => [x(i), s[ln.key]]).filter(([, v]) => v != null);
-    g += `<polyline fill="none" stroke="${ln.color}" stroke-width="2" points="${pts.map(([px, v]) => `${px},${y(v)}`).join(" ")}"/>`;
-    g += pts.map(([px, v]) => `<circle cx="${px}" cy="${y(v)}" r="3" fill="${ln.color}"><title>${esc(ln.label)} ${v.toFixed(digits)}${unit}</title></circle>`).join("");
-  }
-  const legend = lines.map((l) => `<span><i style="background:${l.color}"></i>${esc(l.label)}</span>`).join("");
-  return `<figure class="requirements-card check-chart"><figcaption>${esc(title)}<span class="check-legend">${legend}</span></figcaption>
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${g}</svg></figure>`;
+  const datasets = [
+    ...lines.map((l) => ({
+      label: l.label,
+      data: trend.map((g) => (g.registeredCourses == null ? null : l.value(g))), // 点数がない学期は点なし
+      borderColor: l.color,
+      backgroundColor: l.color,
+      clip: false, // 上限ちょうど（修得率 100% など）の線と点が、グラフの枠で切れないように
+    })),
+    // 基準線（合格点・進級の単位数）は、全部の学期が同じ値の点線として描く
+    ...rules.map((r) => ({
+      label: r.label,
+      data: trend.map(() => r.y),
+      borderColor: "#dc2626",
+      borderDash: [4, 3],
+      borderWidth: 1,
+      pointRadius: 0,
+      pointHoverRadius: 0,
+      isRule: true,
+    })),
+  ];
+  return {
+    title,
+    config: {
+      type: "line",
+      data: { labels: trend.map((g) => g.term), datasets },
+      options: {
+        maintainAspectRatio: false,
+        layout: { padding: { top: 6 } }, // 上限ちょうどの点が見切れないよう、上に少し余白を取る
+        interaction: { mode: "index", intersect: false }, // 学期の上にカーソルを置くと、その学期の値をまとめて出す
+        scales: { y: { min: ymin, max: ymax, ticks: { stepSize: step } } },
+        plugins: {
+          legend: { labels: { boxHeight: 3 } }, // 基準線も凡例に出す（「合格 60」などの説明になる）
+          tooltip: {
+            filter: (item) => !item.dataset.isRule,
+            callbacks: { label: (item) => `${item.dataset.label} ${item.parsed.y.toFixed(digits)}${unit}` },
+          },
+        },
+      },
+    },
+  };
 }
 
-// 表 1 つ（行＝項目、列＝学期）
+// グラフをまとめて描く（前のグラフは片付けてから）
+async function drawCharts(specs) {
+  charts.forEach((chart) => chart.destroy());
+  charts = [];
+  const box = $("gradeCharts");
+  box.replaceChildren();
+  let Chart;
+  try {
+    Chart = await loadChartJs();
+  } catch (error) {
+    chartJs = null; // 次にもう一度読む
+    box.textContent = "グラフを表示できませんでした（Chart.js を読み込めませんでした）。";
+    console.error(error);
+    return;
+  }
+  for (const { title, config } of specs) {
+    const figure = document.createElement("figure");
+    figure.className = "requirements-card check-chart";
+    figure.innerHTML = `<figcaption>${esc(title)}</figcaption><div class="check-chart-box"><canvas role="img" aria-label="${esc(title)}"></canvas></div>`;
+    box.appendChild(figure);
+    charts.push(new Chart(figure.querySelector("canvas"), config));
+  }
+}
+
+// 表 1 つ（行＝項目、列＝学期）。rows：[[項目名, 学期 1 つ分から値を出す関数], …]
 function termTable(title, rows) {
-  const head = trend.map((s) => `<th>${esc(TERM_LABEL(s.term))}</th>`).join("");
-  const body = rows.map(([label, f]) => `<tr><th>${esc(label)}</th>${trend.map((s) => `<td>${s.regCount == null ? "-" : f(s)}</td>`).join("")}</tr>`).join("");
+  const head = trend.map((g) => `<th>${esc(TERM_LABEL(g.term))}</th>`).join("");
+  const body = rows.map(([label, f]) => `<tr><th>${esc(label)}</th>${trend.map((g) => `<td>${g.registeredCourses == null ? "-" : f(g)}</td>`).join("")}</tr>`).join("");
   return `<div class="requirements-card check-table"><h3>${esc(title)}</h3>
       <div class="check-scroll"><table><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div></div>`;
 }
 
+// 成績の表 2 つ（その学期だけ・入学からの累積）と、折れ線グラフ 4 つを描く
 function renderGrades() {
   // 進級に必要な単位数（グラフの赤い点線）。判定の「3年次への進級」の「単位数」から取る
   const adv = judgment.judgments.find((j) => j.id === "advance")?.metrics.find((m) => m.unit === "単位")?.need ?? 62;
   $("gradeTables").innerHTML =
     termTable("その学期だけ", [
-      ["GPA", (s) => fix(s.gpa, 2)],
-      ["登録科目数", (s) => s.regCount],
-      ["登録単位数", (s) => s.regUnits],
-      ["修得単位数", (s) => s.earnedUnits],
-      ["科目修得率", (s) => `${fix(s.passRate, 0)}%`],
-      ["平均点", (s) => fix(s.avg)],
+      ["GPA", (g) => fix(g.gpa, 2)],
+      ["登録科目数", (g) => g.registeredCourses],
+      ["登録単位数", (g) => g.registeredUnits],
+      ["修得単位数", (g) => g.earnedUnits],
+      ["科目修得率", (g) => `${fix(g.passRate, 0)}%`],
+      ["平均点", (g) => fix(g.average)],
     ]) +
     termTable("入学からの累積", [
-      ["学年", (s) => `${s.grade} 年`],
-      ["通算 GPA", (s) => fix(s.cumGpa, 2)],
-      ["修得単位数", (s) => s.cumEarnedUnits],
-      ["科目修得率", (s) => `${fix(s.cumPassRate, 0)}%`],
-      ["平均点", (s) => fix(s.cumAvg)],
-      ["成績概況", (s) => s.status],
+      ["通算 GPA", (g) => fix(g.cumulative.gpa, 2)],
+      ["修得単位数", (g) => g.cumulative.earnedUnits],
+      ["科目修得率", (g) => `${fix(g.cumulative.passRate, 0)}%`],
+      ["平均点", (g) => fix(g.cumulative.average)],
+      ["成績概況", (g) => g.cumulative.status],
     ]);
-  const now = { key: "", label: "当期", color: "#3b82f6" };
-  const cum = { key: "", label: "累積", color: "#d58a30" };
-  $("gradeCharts").innerHTML =
-    lineChart("GPA", { ymin: 0, ymax: 4.3, step: 1, digits: 2, lines: [{ ...now, key: "gpa" }, { ...cum, key: "cumGpa", label: "通算" }] }) +
-    lineChart("登録科目の平均点", { ymin: 40, ymax: 100, step: 10, unit: "点", lines: [{ ...now, key: "avg" }, { ...cum, key: "cumAvg" }], rules: [{ y: 60, label: "合格 60" }] }) +
-    lineChart("科目修得率", { ymin: 0, ymax: 100, step: 20, unit: "%", digits: 0, lines: [{ ...now, key: "passRate" }, { ...cum, key: "cumPassRate" }] }) +
-    lineChart("修得単位数（累積）", { ymin: 0, ymax: 130, step: 20, unit: "単位", digits: 0, lines: [{ key: "cumEarnedUnits", label: "累積", color: "#279c75" }], rules: [{ y: adv, label: `進級 ${adv}` }] });
+  const now = { label: "当期", color: "#3b82f6" };
+  const cum = { label: "累積", color: "#d58a30" };
+  drawCharts([
+    lineChart("GPA", { ymin: 0, ymax: 4.3, step: 1, digits: 2, lines: [{ ...now, value: (g) => g.gpa }, { ...cum, value: (g) => g.cumulative.gpa, label: "通算" }] }),
+    lineChart("登録科目の平均点", { ymin: 40, ymax: 100, step: 10, unit: "点", lines: [{ ...now, value: (g) => g.average }, { ...cum, value: (g) => g.cumulative.average }], rules: [{ y: 60, label: "合格 60" }] }),
+    lineChart("科目修得率", { ymin: 0, ymax: 100, step: 20, unit: "%", digits: 0, lines: [{ ...now, value: (g) => g.passRate }, { ...cum, value: (g) => g.cumulative.passRate }] }),
+    lineChart("修得単位数（累積）", { ymin: 0, ymax: 130, step: 20, unit: "単位", digits: 0, lines: [{ value: (g) => g.cumulative.earnedUnits, label: "累積", color: "#279c75" }], rules: [{ y: adv, label: `進級 ${adv}` }] }),
+  ]);
 }
 
+// 判定と成績を読み直して、ページ全体を描き直す（最初と、PDF を取り込んだあとに呼ぶ）
 async function refresh() {
-  const [nextJudgment, grades] = await Promise.all([Api.getJudgment(), Api.getGrades()]);
+  // 判定は、点数が入った科目と、設定の「予定を含める範囲」までの履修予定で数える（メニューのカードと同じ）
+  const profile = await Api.getProfile();
+  const [nextJudgment, grades] = await Promise.all([Api.getJudgment({ planUntil: profile.planUntil }), Api.getGrades()]);
   judgment = nextJudgment;
-  trend = gradeTrend(grades);
+  trend = grades;
   renderSummary();
   renderPrograms();
   renderGrades();

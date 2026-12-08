@@ -102,6 +102,25 @@
           <option value="general">総合コース</option>
         </select>
       </label>
+      <label>クラス
+        <select name="className">
+          <option value="">未定</option>
+          <option value="A">A クラス</option>
+          <option value="B">B クラス</option>
+        </select>
+      </label>
+      <label>予定を含める範囲
+        <select name="planUntil">
+          <option value="1前">1年前期まで</option>
+          <option value="1後">1年後期まで</option>
+          <option value="2前">2年前期まで</option>
+          <option value="2後">2年後期まで</option>
+          <option value="3前">3年前期まで</option>
+          <option value="3後">3年後期まで</option>
+          <option value="4前">4年前期まで</option>
+          <option value="4後">4年後期まで</option>
+        </select>
+      </label>
       <p class="settings-note">コースを変更しても、履修記録は保持されます。</p>
       <p class="settings-error" id="settingsError" role="alert" hidden></p>
       <div class="settings-actions">

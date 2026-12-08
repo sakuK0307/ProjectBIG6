@@ -1,6 +1,6 @@
 // 名城大学の試験成績一覧表と履修登録科目確認通知書を読み取る。
 // PDF はブラウザの中だけで読み、どこにも送らない。pdf.js は初めて使うときに CDN から読み込む。
-// 入学年度は呼ぶ側（list.js）から受け取る。科目は GET /api/subjects の科目（今のコースの科目だけ）。
+// 入学年度は呼ぶ側（pdf-import-ui.js）から受け取る。科目は GET /api/subjects の科目（今のコースの科目だけ）。
 
 import { lectureSlots } from "./utils.js";
 
@@ -156,6 +156,8 @@ function parseGrades(text, find, entrance) {
   return rows;
 }
 
+// 履修登録確認通知書の行を読む。講義番号で /api/lectures の講義を探し、
+// 科目名・開講期・曜日と時限が一致する行は講義ごと、合わなくても科目名で科目が決まる行は講義未定で取り込む
 function parseRegistration(rawText, courses, year, grade, { lectures, timetableYear }) {
   const subjects = new Map(courses.map((course) => [course.id, course]));
   const byCode = new Map(lectures.map((lecture) => [String(lecture.code), lecture]));
@@ -211,41 +213,47 @@ function parseRegistration(rawText, courses, year, grade, { lectures, timetableY
       pdfName = `${name.replace(/\*+$/, "")}（${code}）`;
       break;
     }
-    const term = toTerm(grade, semester, course);
-    let problem;
-    if (year > Number(timetableYear)) problem = `時間割データは${timetableYear}年度までです`;
-    else if (!course) problem = "選択中のコースの時間割にない講義番号です";
-    else if (!namedCourses?.includes(course)) problem = "時間割の科目名と一致しません";
-    else if (!term) problem = "通知書から学年・学期を決められませんでした";
-    else if (lecture.semester !== semester) problem = "時間割の開講期と一致しません";
     const row = {
-      pdfName, course, term, lectureCode: code, semester, kind,
+      pdfName, lecture, namedCourses, course: null, term: null, lectureCode: code, semester, kind,
       slots: weekday ? [{ day: weekday, period: Number(slot) }] : [],
-      problem,
+      problem: year > Number(timetableYear) ? `時間割データは${timetableYear}年度までです` : undefined,
     };
     seen.set(key, row);
     rows.push(row);
     lastRow = row;
   }
 
+  // 曜日・時限がそろってから判定する。時間割と一致すれば講義ごと、
+  // 一致しなくても科目名が 1 科目に決まれば科目と学期だけ（講義未定）で取り込む
   const byAttempt = new Map();
   for (const row of rows) {
+    const { lecture, namedCourses } = row;
+    delete row.lecture;
+    delete row.namedCourses;
     if (row.problem) continue;
-    const lecture = byCode.get(row.lectureCode);
+    const course = subjects.get(lecture?.subjectId);
     const expected = lectureSlots(lecture);
-    const sameSlots = expected.length === row.slots.length && expected.every(({ day, period }) =>
-      row.slots.some((slot) => slot.day === day && slot.period === period));
-    if (!sameSlots) {
-      row.problem = "時間割の曜日・時限と一致しません";
+    const matches = course && namedCourses?.includes(course) && lecture.semester === row.semester
+      && expected.length === row.slots.length && expected.every(({ day, period }) =>
+        row.slots.some((slot) => slot.day === day && slot.period === period));
+    if (matches) {
+      row.course = course;
+    } else if (namedCourses?.length === 1) {
+      row.course = namedCourses[0];
+      row.noLecture = true;
     } else {
-      const attempt = `${row.course.id}/${row.term}`;
-      const other = byAttempt.get(attempt);
-      if (other) {
-        row.problem = other.problem = "同じ科目・学期に異なる講義番号があります";
-      } else {
-        byAttempt.set(attempt, row);
-      }
+      row.problem = namedCourses ? "同じ名前の科目が複数あります" : "選択中のコースに同じ名前の科目がありません";
+      continue;
     }
+    row.term = toTerm(grade, row.semester, row.course);
+    if (!row.term) {
+      row.problem = "通知書から学年・学期を決められませんでした";
+      continue;
+    }
+    const attempt = `${row.course.id}/${row.term}`;
+    const other = byAttempt.get(attempt);
+    if (other) row.problem = other.problem = "同じ科目・学期に異なる講義番号があります";
+    else byAttempt.set(attempt, row);
   }
   return rows;
 }
@@ -279,12 +287,14 @@ async function parseText(rawText, courses, entrance, loadRegistrationCatalog) {
     const key = normName(c.name);
     if (!index.has(key)) index.set(key, c);
   }
+  // PDF の科目名から、このアプリの科目を探す（見つからなければ null）
   const find = (name) => index.get(normName(name)) || null;
   // 成績一覧表には前年度までの成績も載るため、各行の年度から学年を求める。
   const firstAcademicYear = hasDocumentYearAndGrade ? year - grade + 1 : entrance;
   return { kind: "grades", issued, year, grade, gradeNote, rows: parseGrades(text, find, firstAcademicYear) };
 }
 
+// PDF ファイルを読んで、書類の種類と、科目と照合した行を返す（画面から呼ぶ入り口）
 export async function readPdf(file, courses, entrance, loadRegistrationCatalog) {
   return parseText(await extractText(file), courses, entrance, loadRegistrationCatalog);
 }

@@ -11,6 +11,7 @@ const header = document.querySelector(".timetable-header");
 // ヘッダーの高さを CSS の --header-h に入れる（サイドバーをヘッダーのすぐ下から出すため）。
 // スマホではヘッダーが 2 段になって高さが変わるので、変わるたびに入れ直す
 if (header) {
+  // 今のヘッダーの高さを --header-h に入れる
   const setHeaderHeight = () =>
     document.documentElement.style.setProperty("--header-h", `${header.offsetHeight}px`);
   new ResizeObserver(setHeaderHeight).observe(header);
