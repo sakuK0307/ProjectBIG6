@@ -15,10 +15,16 @@
       <h1>履修リスト</h1>
       <p>科目ごとに履修学期と点数を入力できます。</p>
     </header>
-    <label class="course-search" for="courseSearch">
-      <span>科目を検索</span>
-      <input type="search" id="courseSearch" placeholder="例：必修 2年前期" aria-controls="sheetBody">
-    </label>
+    <div class="list-controls">
+      <label class="course-search" for="courseSearch">
+        <span>科目を検索</span>
+        <input type="search" id="courseSearch" placeholder="例：必修 2年前期" aria-controls="sheetBody">
+      </label>
+      <div class="list-history" role="group" aria-label="履修記録の変更履歴">
+        <button id="listUndo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>元に戻す</button>
+        <button id="listRedo" type="button" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z" disabled>やり直す</button>
+      </div>
+    </div>
     <div class="course-list" id="sheetBody"></div>
   </main>
 

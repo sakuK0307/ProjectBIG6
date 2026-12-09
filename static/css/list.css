@@ -42,12 +42,36 @@ body { margin: 0; background: var(--bg); }
 /* ==== 履修リストの一覧・入力欄・タグ・科目の窓 ==== */
 /* ---- 履修リスト ---- */
 
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.list-history {
+  display: flex;
+  gap: 4px;
+}
+
+.list-history button {
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.list-history button:enabled { cursor: pointer; }
+.list-history button:disabled { background: var(--std); color: var(--muted); }
+
 .course-search {
   display: flex;
   align-items: center;
   gap: 8px;
   width: min(100%, 440px);
-  margin-bottom: 16px;
   font-weight: 600;
 }
 .course-search span { white-space: nowrap; }
