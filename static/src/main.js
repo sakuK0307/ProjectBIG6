@@ -11,6 +11,7 @@ const days = ["月", "火", "水", "木", "金", "土"];
 const periods = [1, 2, 3, 4, 5, 6];
 const annualCreditLimit = 49;
 const gpaThreshold = 3.5;
+const enrollmentLabels = { passed: "合格", failed: "不合格", planned: "履修予定" };
 
 const slotKey = ({ day, period }) => `${day}:${period}`;
 const slotLabel = ({ day, period }) => `${day}曜${period}限`;
@@ -31,6 +32,7 @@ if (timetable) {
   const annualCredits = document.getElementById("draft-annual-credits");
   const courses = new Map();
   const candidatesBySlot = new Map();
+  const savedBySlot = new Map();
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
   const historyByTerm = new Map(TERMS.map((term) => [term, { undo: [], redo: [] }]));
   const cells = new Map();
@@ -111,6 +113,7 @@ if (timetable) {
 
   function canDraft(course, term) {
     if (!course.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) return false;
+    if (enrollments.some((entry) => entry.term === term && entry.subjectId === course.subjectId)) return false;
     const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
     return eligibility !== "earned" && eligibility !== "pending"
       && (!course.isRetake || eligibility === "retake");
@@ -196,6 +199,19 @@ if (timetable) {
     undoDraft.disabled = !undo.length;
     redoDraft.disabled = !redo.length;
     candidatesBySlot.clear();
+    savedBySlot.clear();
+
+    // 保存済みの履修記録は、クラスの候補フィルターに関係なく開講コードの時間枠に出す。
+    for (const entry of enrollments) {
+      if (entry.term !== term || !entry.lectureCode) continue;
+      const course = courses.get(entry.lectureCode);
+      if (!course || course.subjectId !== entry.subjectId) continue;
+      for (const schedule of course.schedules) {
+        const key = slotKey(schedule);
+        if (!savedBySlot.has(key)) savedBySlot.set(key, []);
+        savedBySlot.get(key).push({ course, label: enrollmentLabels[entry.status] });
+      }
+    }
 
     for (const course of courses.values()) {
       if (!canDraft(course, term)) continue;
@@ -209,15 +225,21 @@ if (timetable) {
 
     for (const [key, cell] of cells) {
       const course = courses.get(draftBySlot.get(key));
+      const saved = savedBySlot.get(key) ?? [];
       const label = slotLabel(cell.dataset);
-      cell.disabled = !course && !candidatesBySlot.has(key);
-      cell.textContent = course?.name ?? "";
+      cell.disabled = !course && (saved.length > 0 || !candidatesBySlot.has(key));
+      const names = saved.map(({ course, label }) => label ? `${course.name}（${label}）` : course.name);
+      if (course && !saved.some((entry) => entry.course === course)) names.push(course.name);
+      cell.textContent = names.join("\n");
+      cell.classList.toggle("enrolled", saved.length > 0);
       cell.classList.toggle("registered", Boolean(course));
-      cell.classList.toggle("empty", !course);
+      cell.classList.toggle("empty", !course && !saved.length);
       const action = course ? `${course.name}の講義候補を開く` : cell.disabled ? "講義候補なし" : "講義を追加";
-      cell.setAttribute("aria-label", `${label} ${action}`);
+      const description = saved.length ? [...names, ...(course ? [action] : [])].join("、") : action;
+      cell.setAttribute("aria-label", `${label} ${description}`);
     }
-    status.textContent = candidatesBySlot.size ? "" : "この学期の時間割に表示できる講義はありません。";
+    status.textContent = candidatesBySlot.size || savedBySlot.size || draftBySlot.size
+      ? "" : "この学期の時間割に表示できる講義はありません。";
     renderAnnualCredits(Number(term[0]));
   }
 
@@ -364,8 +386,9 @@ if (timetable) {
       const registered = course === current;
       const duplicate = subjects.has(course.subjectId);
       const conflicts = course.schedules.some((schedule) => {
-        const id = draftBySlot.get(slotKey(schedule));
-        return id !== undefined && id !== current?.id;
+        const key = slotKey(schedule);
+        const id = draftBySlot.get(key);
+        return savedBySlot.has(key) || (id !== undefined && id !== current?.id);
       });
       const name = document.createElement("span");
       const credits = document.createElement("span");
@@ -386,7 +409,7 @@ if (timetable) {
       if (registered || button.disabled) {
         const status = document.createElement("span");
         status.className = "course-option-status";
-        status.textContent = registered ? "登録済み・押すと削除" : duplicate ? "同じ科目を登録済み" : "他の登録講義と時間が重複";
+        status.textContent = registered ? "下書き済み・押すと削除" : duplicate ? "同じ科目が下書きにあります" : "他の講義と時間が重複";
         button.appendChild(status);
       }
       item.appendChild(button);
