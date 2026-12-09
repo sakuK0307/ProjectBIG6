@@ -174,8 +174,8 @@
         </div>
 
         <div class="credit-item">
-          <div class="credit-label">合計単位数</div>
-          <progress value="0" aria-label="合計単位数"></progress>
+          <div class="credit-label">総合基礎の小計</div>
+          <progress value="0" aria-label="総合基礎の小計"></progress>
           <span class="credit-count">—</span>
         </div>
       </div>
@@ -220,12 +220,17 @@
         </div>
 
         <div class="credit-item">
-          <div class="credit-label">合計単位数</div>
-          <progress value="0" aria-label="合計単位数"></progress>
+          <div class="credit-label">専門教育の小計</div>
+          <progress value="0" aria-label="専門教育の小計"></progress>
           <span class="credit-count">—</span>
         </div>
       </div>
 
+      <div class="credit-item" id="requirements-total" hidden>
+        <div class="credit-label">卒業要件の合計</div>
+        <progress value="0" aria-label="卒業要件の合計"></progress>
+        <span class="credit-count">—</span>
+      </div>
       <details class="credit-subjects requirements-shortfalls" hidden>
         <summary>不足単位数</summary>
         <ul id="requirements-shortfalls"></ul>

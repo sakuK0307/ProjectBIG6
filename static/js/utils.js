@@ -46,6 +46,35 @@ export const cleanScore = (v) =>
 
 // "3前" → "3年前期"
 export const TERM_LABEL = (t) => `${t[0]}年${t[1]}期`;
+
+export function renderGraduationCreditTotal(item, rows) {
+  const general = rows[REQS.findIndex(([, key]) => key === "総計")];
+  const specialized = rows[REQS.findIndex(([, key]) => key === "専計")];
+  const got = general.got + specialized.got;
+  const need = general.need + specialized.need;
+  const progress = item.querySelector("progress");
+  progress.max = need;
+  progress.value = got;
+  item.querySelector(".credit-count").textContent = `${got} / ${need}`;
+  item.classList.toggle("is-short", got < need);
+  item.hidden = false;
+}
+
+export function readPagePreference(name) {
+  try {
+    return localStorage.getItem(`projectbig6:page-preference:${name}`);
+  } catch {
+    return null;
+  }
+}
+
+export function writePagePreference(name, value) {
+  try {
+    localStorage.setItem(`projectbig6:page-preference:${name}`, value);
+  } catch {
+    // 保存が使えないブラウザでも、画面内の切り替えは続ける。
+  }
+}
 // 講義のコマを [{ day, period }] の並びにする。
 // /api/lectures は、1 つの曜日なら weekday・periods、複数の曜日なら slots: [{ weekday, periods }] で返す。
 // PDF から読んだ行は、もとから slots: [{ day, period }] の形。

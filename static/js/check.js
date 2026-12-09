@@ -3,7 +3,7 @@
 
 import { Api } from "./api.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
-import { esc, TERM_LABEL } from "./utils.js";
+import { esc, TERM_LABEL, readPagePreference, writePagePreference } from "./utils.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -89,8 +89,8 @@ function renderSummary() {
   $("judgeCards").innerHTML = judgment.judgments.map(judgmentHtml).join("");
 }
 
-// プログラム：最初は、そろった修了要件がいちばん多いプログラムを開く
-let selected;
+// 前回の選択がなければ、そろった修了要件がいちばん多いプログラムを開く。
+let selected = readPagePreference("graduation-program");
 // プログラムを選ぶボタン 4 つと、選んだプログラムの 9 項目を描く
 function renderPrograms() {
   const programs = judgment.programs;
@@ -106,6 +106,7 @@ $("programTabs").addEventListener("click", (e) => {
   const tab = e.target.closest("[data-prog]");
   if (!tab) return;
   selected = tab.dataset.prog;
+  writePagePreference("graduation-program", selected);
   renderPrograms();
 });
 

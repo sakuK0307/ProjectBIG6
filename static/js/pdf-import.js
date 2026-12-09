@@ -156,6 +156,43 @@ function parseGrades(text, find, entrance) {
   return rows;
 }
 
+// 別枠の不合格科目は「科目名・担当教員・期間・区分・点数」の順で載る。
+function parseFailedGrades(rawText, find, grade) {
+  const lines = rawText.split("\n").map((line) => flatten(line).trim());
+  const section = lines.findIndex((line) => line.replace(/ /g, "").includes("不合格授業科目"));
+  if (section < 0) return [];
+
+  const ending = new RegExp(` ${PERIOD} ${KIND} (\\d{1,2})(?= |$)`, "g");
+  const rows = [];
+  for (const line of lines.slice(section + 1)) {
+    let start = 0;
+    for (const match of line.matchAll(ending)) {
+      const words = line.slice(start, match.index).trim().split(" ");
+      start = match.index + match[0].length;
+      const score = Number(match[3]);
+      if (score >= 60 || !words[0]) continue;
+
+      let course = null;
+      let pdfName = words[0];
+      // 同じ横の行に複数列があっても、各列の先頭から科目名を照合する。
+      for (let length = words.length; length > 0; length--) {
+        const name = words.slice(0, length).join(" ");
+        course = find(name);
+        if (course) {
+          pdfName = name;
+          break;
+        }
+      }
+      const term = course ? toTerm(grade, match[1], course) : null;
+      rows.push({
+        pdfName, course, term, score,
+        problem: !course ? "科目表にない不合格科目です" : !term ? "不合格科目の学期を決められませんでした" : undefined,
+      });
+    }
+  }
+  return rows;
+}
+
 // 履修登録確認通知書の行を読む。講義番号で /api/lectures の講義を探し、
 // 科目名・開講期・曜日と時限が一致する行は講義ごと、合わなくても科目名で科目が決まる行は講義未定で取り込む
 function parseRegistration(rawText, courses, year, grade, { lectures, timetableYear }) {
@@ -291,7 +328,13 @@ async function parseText(rawText, courses, entrance, loadRegistrationCatalog) {
   const find = (name) => index.get(normName(name)) || null;
   // 成績一覧表には前年度までの成績も載るため、各行の年度から学年を求める。
   const firstAcademicYear = hasDocumentYearAndGrade ? year - grade + 1 : entrance;
-  return { kind: "grades", issued, year, grade, gradeNote, rows: parseGrades(text, find, firstAcademicYear) };
+  const rows = parseGrades(text, find, firstAcademicYear);
+  for (const failed of parseFailedGrades(rawText, find, grade)) {
+    const same = !failed.problem && rows.some((row) =>
+      !row.problem && row.course.id === failed.course.id && row.term === failed.term);
+    if (!same) rows.push(failed);
+  }
+  return { kind: "grades", issued, year, grade, gradeNote, rows };
 }
 
 // PDF ファイルを読んで、書類の種類と、科目と照合した行を返す（画面から呼ぶ入り口）

@@ -83,5 +83,5 @@ export const Api = {
   },
 
   // 成績推移 1前〜4後（/api/grades ができるまで画面の中で計算する）
-  getGrades: async () => gradesJson(await judgeInput()),
+  getGrades: async () => gradesJson(await getJudgmentInput()),
 };

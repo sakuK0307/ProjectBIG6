@@ -91,13 +91,14 @@ const termOptions =
 // 1 回分の入力欄（学期・点数・状態）。a が null なら、まだ登録していない空の欄
 function attemptHtml(c, a, i, attempts) {
   const st = attemptStatus(a);
+  const failed = a?.score != null && a.score < PASS;
   const eligibility = a ? enrollmentEligibility(attempts, c.id, a.term) : "first";
   const label = eligibility === "retake" ? "再履修" : eligibility === "first" ? "初回" : "";
   const no = attempts.length > 1 && label ? `<span class="attempt-no">${label}</span>` : "";
 
   return `<div class="attempt ${st.key}" data-i="${i}">
       ${no}
-      <select class="term-sel" data-i="${i}" aria-label="${esc(c.name)}の履修学期（${i + 1}回目）">${termOptions}</select>
+      <select class="term-sel" data-i="${i}" aria-label="${esc(c.name)}の履修学期（${i + 1}回目）"${failed ? ' title="後の学期を選ぶと、不合格の記録を残して再履修予定を追加します"' : ""}>${termOptions}</select>
       <input class="score" type="number" min="0" max="100" step="1" inputmode="numeric" data-i="${i}"
         placeholder="点数" aria-label="${esc(c.name)}の点数（${i + 1}回目）" ${a ? "" : "disabled"}
         value="${a && a.score != null ? a.score : ""}">
@@ -195,17 +196,93 @@ courseSearch.addEventListener("input", renderList);
 // 履修が変わったことを知らせる（メニューの卒業要件カード requirements-card.js が受け取って描き直す）
 const enrollmentsChanged = () => window.dispatchEvent(new Event("enrollments-changed"));
 
-// サーバーに送り、終わったら履修を読み直して、その科目の行を描き直す
-async function apply(id, send) {
+const undoButton = $("listUndo");
+const redoButton = $("listRedo");
+const undoStack = [];
+const redoStack = [];
+let saving = false;
+
+function updateHistoryButtons() {
+  undoButton.disabled = saving || !undoStack.length;
+  redoButton.disabled = saving || !redoStack.length;
+}
+
+async function apply(id, before, after, onSuccess) {
+  if (saving) {
+    updateRow(id);
+    return false;
+  }
+  saving = true;
+  updateHistoryButtons();
   try {
-    await send();
+    // 他の画面やPDF取込で変わった記録を、古い履歴で上書きしない。
+    state.enrollments = await Api.getEnrollments();
+    const records = attemptsOf(id);
+    const current = before && records.find((entry) => entry.term === before.term);
+    if ((before && (!current || current.score !== before.score || current.lectureCode !== before.lectureCode))
+        || (after && after.term !== before?.term && records.some((entry) => entry.term === after.term))) {
+      showToast("履修記録が変更されています。現在の記録を確認してください。");
+      return false;
+    }
+
+    let updated;
+    if (before && after && before.term !== after.term) {
+      updated = await Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode });
+    } else if (after) {
+      updated = await Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode });
+    } else {
+      await Api.deleteEnrollment(id, before.term);
+    }
+    state.enrollments = state.enrollments.filter((entry) => entry.subjectId !== id || entry.term !== before?.term);
+    if (updated) state.enrollments.push(updated);
+    onSuccess();
+    enrollmentsChanged();
+    return true;
   } catch (e) {
     showToast(e.status === 409 ? e.message : `保存できませんでした：${e.message}`);
+    return false;
+  } finally {
+    saving = false;
+    updateRow(id);
+    updateHistoryButtons();
   }
-  state.enrollments = await Api.getEnrollments();
-  updateRow(id);
-  enrollmentsChanged();
 }
+
+function editRecord(id, before, after) {
+  return apply(id, before, after, () => {
+    undoStack.push({ id, before, after });
+    redoStack.length = 0;
+  });
+}
+
+function addPlanned(id, term) {
+  return editRecord(id, null, { term, score: null, lectureCode: null });
+}
+
+function replay(from, to, reverse) {
+  const change = from.at(-1);
+  if (!change) return;
+  const { id, before, after } = change;
+  apply(id, reverse ? after : before, reverse ? before : after, () => {
+    from.pop();
+    to.push(change);
+  });
+}
+
+undoButton.addEventListener("click", () => replay(undoStack, redoStack, true));
+redoButton.addEventListener("click", () => replay(redoStack, undoStack, false));
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
+  if (event.target.closest?.("input, textarea") || event.target.isContentEditable
+      || document.querySelector("dialog[open]")) return;
+  const key = event.key.toLowerCase();
+  const button = key === "z" ? (event.shiftKey ? redoButton : undoButton)
+    : key === "y" && event.ctrlKey && !event.shiftKey ? redoButton : null;
+  if (!button || button.disabled) return;
+  event.preventDefault();
+  button.click();
+});
 
 // 学期・点数を変えた
 list.addEventListener("change", (e) => {
@@ -213,28 +290,36 @@ list.addEventListener("change", (e) => {
   if (!row || e.target.dataset.i == null) return;
   const id = idOf(row);
   const i = Number(e.target.dataset.i);
-  const a = attemptsOf(id)[i]; // 変える回（まだ登録していなければ undefined）
+  const attempts = attemptsOf(id);
+  const a = attempts[i]; // 変える回（まだ登録していなければ undefined）
 
   if (e.target.classList.contains("term-sel")) {
     const term = e.target.value;
     if (!term) {
       // 「未登録」に戻した：その回を消す
-      if (a) apply(id, () => Api.deleteEnrollment(id, a.term));
+      if (a) editRecord(id, a, null);
     } else if (!a) {
       // 新しく予定を入れた：講義はまだ決めない（時間割の「クラス未定」で選んでもらう）
-      apply(id, () => Api.putEnrollment(id, term, { score: null, lectureCode: null }));
+      addPlanned(id, term);
+    } else if (a.score != null && a.score < PASS && termIndex(term) > termIndex(a.term)) {
+      e.target.value = a.term;
+      if (attempts.some((entry) => entry.term === term)) {
+        showToast("選んだ学期にはすでに履修記録があります。");
+        return;
+      }
+      // 元の成績はその学期に残し、再履修は別の学期に追加する。
+      addPlanned(id, term);
     } else {
       // 学期を変えた：前の学期の講義は新しい学期では使えないので、講義は決まっていない状態に戻す
       // （移す先にもう同じ科目の回があれば 409）
-      apply(id, () => Api.moveEnrollment(id, a.term, { to: term, lectureCode: null }));
+      editRecord(id, a, { ...a, term, lectureCode: null });
     }
   } else if (e.target.classList.contains("score")) {
     if (!a) return;
     // 点数だけ変える：時間割で選んだ講義はそのまま送り返す（消さないように）
     const score = cleanScore(e.target.value.trim());
-    apply(id, () => Api.putEnrollment(id, a.term, {
-      score, lectureCode: a.lectureCode,
-    }));
+    if (score !== a.score) editRecord(id, a, { ...a, score });
+    else e.target.value = score ?? "";
   }
 });
 
@@ -254,7 +339,7 @@ list.addEventListener("click", async (e) => {
     showToast("4年後期より後には入れられません");
     return;
   }
-  await apply(id, () => Api.putEnrollment(id, next, { score: null, lectureCode: null }));
+  if (!await addPlanned(id, next)) return;
   list.querySelector(`.course[data-id="${id}"] .term-sel[data-i="${attempts.length}"]`)?.focus();
 });
 
@@ -262,6 +347,9 @@ setupPdfImport({
   // PDF を取り込んだあと：履修を読み直して一覧を描き直す
   async refresh() {
     state.enrollments = await Api.getEnrollments();
+    undoStack.length = 0;
+    redoStack.length = 0;
+    updateHistoryButtons();
     renderList();
   },
   notify: showToast,

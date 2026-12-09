@@ -2,7 +2,10 @@ import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { ListApi } from "../js/list-api.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
-import { COURSE_TYPES, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
+import {
+  COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots,
+  readPagePreference, writePagePreference,
+} from "../js/utils.js";
 import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
@@ -11,6 +14,7 @@ const days = ["月", "火", "水", "木", "金", "土"];
 const periods = [1, 2, 3, 4, 5, 6];
 const annualCreditLimit = 49;
 const gpaThreshold = 3.5;
+const enrollmentLabels = { passed: "合格", failed: "不合格", planned: "履修予定" };
 
 const slotKey = ({ day, period }) => `${day}:${period}`;
 const slotLabel = ({ day, period }) => `${day}曜${period}限`;
@@ -23,17 +27,24 @@ if (timetable) {
   const bottomPanel = window.matchMedia("(max-width: 768px), (pointer: coarse)");
   const termSelect = document.getElementById("draft-term");
   const classSelect = document.getElementById("draft-class");
+  const clearDraft = document.getElementById("draft-clear");
+  const undoDraft = document.getElementById("draft-undo");
+  const redoDraft = document.getElementById("draft-redo");
+  const storageStatus = document.getElementById("draft-storage-status");
   const status = document.getElementById("timetable-status");
   const annualCredits = document.getElementById("draft-annual-credits");
   const courses = new Map();
   const candidatesBySlot = new Map();
+  const savedBySlot = new Map();
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
+  const historyByTerm = new Map(TERMS.map((term) => [term, { undo: [], redo: [] }]));
   const cells = new Map();
   let creditsBySubject;
   let rules;
   let enrollments = [];
   let draftBySlot;
   let selectedCell;
+  let draftStorageKey;
   const judgmentInput = getJudgmentInput();
   loadRequirements(judgmentInput);
 
@@ -75,14 +86,16 @@ if (timetable) {
     const subjectsByTerm = new Map(
       TERMS.filter((term) => Number(term[0]) === year).map((term) => [term, new Set()]),
     );
-    for (const { subjectId, term } of enrollments) subjectsByTerm.get(term)?.add(subjectId);
+    for (const { subjectId, term, score } of enrollments) {
+      if (score == null || score >= PASS) subjectsByTerm.get(term)?.add(subjectId);
+    }
     for (const [term, subjects] of subjectsByTerm) {
       for (const id of drafts.get(term).values()) subjects.add(courses.get(id).subjectId);
     }
     const units = [...subjectsByTerm.values()].flatMap((subjects) => [...subjects])
       .reduce((total, subjectId) => total + (creditsBySubject.get(subjectId) ?? 0), 0);
     const previousGpa = annualGpa(enrollments, creditsBySubject, rules, year - 1);
-    const label = `${year}年次の登録・下書き（前期＋後期）`;
+    const label = `${year}年次の修得・予定・下書き（前期＋後期）`;
     if (previousGpa > gpaThreshold) {
       annualCredits.textContent = `${label} ${units} 単位。前年度 GPA ${previousGpa.toFixed(2)}（3.5 超）のため、49 単位の上限は適用されません。`;
       return;
@@ -103,18 +116,129 @@ if (timetable) {
     annualCredits.textContent = `${label} ${units} / ${annualCreditLimit} 単位（残り ${remaining} 単位、${gpaLabel}）`;
   }
 
+  function canDraft(course, term) {
+    if (!course.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) return false;
+    if (enrollments.some((entry) => entry.term === term && entry.subjectId === course.subjectId)) return false;
+    const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
+    return eligibility !== "earned" && eligibility !== "pending"
+      && (!course.isRetake || eligibility === "retake");
+  }
+
+  function showStorageStatus(message) {
+    storageStatus.textContent = message;
+    storageStatus.hidden = !message;
+  }
+
+  function restoreDrafts() {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(draftStorageKey));
+    } catch {
+      showStorageStatus("保存した下書きを読み込めませんでした。");
+      return;
+    }
+
+    // 開講コードから時間枠を復元し、消えた講義や重複した枠は読み飛ばす。
+    const restoredSubjects = new Set();
+    for (const [term, draft] of drafts) {
+      if (!Array.isArray(saved?.[term])) continue;
+      for (const id of saved[term]) {
+        const course = courses.get(id);
+        if (!course || restoredSubjects.has(course.subjectId) || !canDraft(course, term)) continue;
+        const keys = course.schedules.map(slotKey);
+        if (keys.some((key) => draft.has(key))) continue;
+        for (const key of keys) draft.set(key, course.id);
+        restoredSubjects.add(course.subjectId);
+      }
+    }
+  }
+
+  function refreshDraftRequirements() {
+    updateDraftRequirements([...drafts].flatMap(([term, draft]) =>
+      [...new Set(draft.values())].map((id) => ({ term, subjectId: courses.get(id).subjectId, score: null })),
+    ));
+  }
+
+  function discardUnavailableDrafts() {
+    let changed = false;
+    for (const [term, draft] of drafts) {
+      const history = historyByTerm.get(term);
+      const unavailable = (id) => !canDraft(courses.get(id), term);
+      // 成績取込で置き換わった下書きを、Undoで復活させない。
+      if ([...history.undo, ...history.redo].some((snapshot) => [...snapshot.values()].some(unavailable))) {
+        history.undo.length = 0;
+        history.redo.length = 0;
+      }
+      for (const [key, id] of draft) {
+        if (!unavailable(id)) continue;
+        draft.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) saveDrafts();
+  }
+
+  function saveDrafts() {
+    const saved = Object.fromEntries([...drafts]
+      .filter(([, draft]) => draft.size)
+      .map(([term, draft]) => [term, [...new Set(draft.values())]]));
+    try {
+      localStorage.setItem(draftStorageKey, JSON.stringify(saved));
+      showStorageStatus("");
+    } catch {
+      showStorageStatus("下書きをこのブラウザに保存できませんでした。");
+    }
+  }
+
+  function recordDraftEdit() {
+    const { undo, redo } = historyByTerm.get(termSelect.value);
+    // 連続コマを含め、編集前の学期全体を一度に戻せるようにする。
+    undo.push(new Map(draftBySlot));
+    redo.length = 0;
+  }
+
+  function applyDraftChange() {
+    saveDrafts();
+    renderTerm();
+    refreshDraftRequirements();
+  }
+
+  function restoreHistory(from, to) {
+    const term = termSelect.value;
+    const history = historyByTerm.get(term);
+    const previous = history[from].pop();
+    if (!previous) return;
+    history[to].push(new Map(draftBySlot));
+    drafts.set(term, previous);
+    applyDraftChange();
+  }
+
   function renderTerm() {
     if (selectedCell) closePicker(false);
     const term = termSelect.value;
     const className = classSelect.value;
     draftBySlot = drafts.get(term);
+    const { undo, redo } = historyByTerm.get(term);
+    clearDraft.disabled = !draftBySlot.size;
+    undoDraft.disabled = !undo.length;
+    redoDraft.disabled = !redo.length;
     candidatesBySlot.clear();
+    savedBySlot.clear();
+
+    // 保存済みの履修記録は、クラスの候補フィルターに関係なく開講コードの時間枠に出す。
+    for (const entry of enrollments) {
+      if (entry.term !== term || !entry.lectureCode) continue;
+      const course = courses.get(entry.lectureCode);
+      if (!course || course.subjectId !== entry.subjectId) continue;
+      for (const schedule of course.schedules) {
+        const key = slotKey(schedule);
+        if (!savedBySlot.has(key)) savedBySlot.set(key, []);
+        savedBySlot.get(key).push({ course, label: enrollmentLabels[entry.status] });
+      }
+    }
 
     for (const course of courses.values()) {
-      if (!course.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) continue;
-      const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
-      if (eligibility === "earned" || eligibility === "pending") continue;
-      if (course.isRetake && eligibility !== "retake") continue;
+      if (!canDraft(course, term)) continue;
       if (course.className && !course.className.includes(className)) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
@@ -125,15 +249,21 @@ if (timetable) {
 
     for (const [key, cell] of cells) {
       const course = courses.get(draftBySlot.get(key));
+      const saved = savedBySlot.get(key) ?? [];
       const label = slotLabel(cell.dataset);
-      cell.disabled = !course && !candidatesBySlot.has(key);
-      cell.textContent = course?.name ?? "";
+      cell.disabled = !course && (saved.length > 0 || !candidatesBySlot.has(key));
+      const names = saved.map(({ course, label }) => label ? `${course.name}（${label}）` : course.name);
+      if (course && !saved.some((entry) => entry.course === course)) names.push(course.name);
+      cell.textContent = names.join("\n");
+      cell.classList.toggle("enrolled", saved.length > 0);
       cell.classList.toggle("registered", Boolean(course));
-      cell.classList.toggle("empty", !course);
+      cell.classList.toggle("empty", !course && !saved.length);
       const action = course ? `${course.name}の講義候補を開く` : cell.disabled ? "講義候補なし" : "講義を追加";
-      cell.setAttribute("aria-label", `${label} ${action}`);
+      const description = saved.length ? [...names, ...(course ? [action] : [])].join("、") : action;
+      cell.setAttribute("aria-label", `${label} ${description}`);
     }
-    status.textContent = candidatesBySlot.size ? "" : "この学期の時間割に表示できる講義はありません。";
+    status.textContent = candidatesBySlot.size || savedBySlot.size || draftBySlot.size
+      ? "" : "この学期の時間割に表示できる講義はありません。";
     renderAnnualCredits(Number(term[0]));
   }
 
@@ -170,7 +300,11 @@ if (timetable) {
           });
         }
       }
-      termSelect.value = term;
+      draftStorageKey = `projectbig6:timetable-draft:v1:${input.profile.entrance}:${input.profile.courseType}`;
+      restoreDrafts();
+      refreshDraftRequirements();
+      const selectedTerm = readPagePreference("timetable-term");
+      termSelect.value = TERMS.includes(selectedTerm) ? selectedTerm : term;
       renderTerm();
       termSelect.disabled = false;
       classSelect.disabled = false;
@@ -180,14 +314,38 @@ if (timetable) {
     }
   }
 
-  termSelect.addEventListener("change", renderTerm);
+  termSelect.addEventListener("change", () => {
+    writePagePreference("timetable-term", termSelect.value);
+    renderTerm();
+  });
   classSelect.addEventListener("change", renderTerm);
+  undoDraft.addEventListener("click", () => {
+    const wasFocused = document.activeElement === undoDraft;
+    restoreHistory("undo", "redo");
+    if (wasFocused && undoDraft.disabled) redoDraft.focus({ preventScroll: true });
+  });
+  redoDraft.addEventListener("click", () => {
+    const wasFocused = document.activeElement === redoDraft;
+    restoreHistory("redo", "undo");
+    if (wasFocused && redoDraft.disabled) undoDraft.focus({ preventScroll: true });
+  });
+  clearDraft.addEventListener("click", () => {
+    if (!window.confirm(`${TERM_LABEL(termSelect.value)}の下書きをクリアしますか？`)) return;
+    recordDraftEdit();
+    draftBySlot.clear();
+    applyDraftChange();
+    undoDraft.focus({ preventScroll: true });
+  });
   const timetableReady = loadTimetable();
   setupPdfImport({
     async refresh() {
       await timetableReady;
       enrollments = await Api.getEnrollments();
-      if (!termSelect.disabled) renderTerm();
+      if (!termSelect.disabled) {
+        discardUnavailableDrafts();
+        renderTerm();
+        refreshDraftRequirements();
+      }
       updateSavedRequirements(enrollments);
     },
     notify(message) {
@@ -260,8 +418,9 @@ if (timetable) {
       const registered = course === current;
       const duplicate = subjects.has(course.subjectId);
       const conflicts = course.schedules.some((schedule) => {
-        const id = draftBySlot.get(slotKey(schedule));
-        return id !== undefined && id !== current?.id;
+        const key = slotKey(schedule);
+        const id = draftBySlot.get(key);
+        return savedBySlot.has(key) || (id !== undefined && id !== current?.id);
       });
       const name = document.createElement("span");
       const credits = document.createElement("span");
@@ -282,7 +441,7 @@ if (timetable) {
       if (registered || button.disabled) {
         const status = document.createElement("span");
         status.className = "course-option-status";
-        status.textContent = registered ? "登録済み・押すと削除" : duplicate ? "同じ科目を登録済み" : "他の登録講義と時間が重複";
+        status.textContent = registered ? "下書き済み・押すと削除" : duplicate ? "同じ科目が下書きにあります" : "他の講義と時間が重複";
         button.appendChild(status);
       }
       item.appendChild(button);
@@ -302,6 +461,7 @@ if (timetable) {
 
     const course = courses.get(button.dataset.courseId);
     const current = courses.get(draftBySlot.get(slotKey(selectedSlot())));
+    recordDraftEdit();
     if (current) {
       for (const schedule of current.schedules) draftBySlot.delete(slotKey(schedule));
     }
@@ -309,10 +469,7 @@ if (timetable) {
       for (const schedule of course.schedules) draftBySlot.set(slotKey(schedule), course.id);
     }
     closePicker(true);
-    renderTerm();
-    updateDraftRequirements([...drafts].flatMap(([term, draft]) =>
-      [...new Set(draft.values())].map((id) => ({ term, subjectId: courses.get(id).subjectId, score: null })),
-    ));
+    applyDraftChange();
   });
 
   closeButton.addEventListener("click", () => closePicker(true));
@@ -327,7 +484,21 @@ if (timetable) {
     if (event.key === "Escape" && selectedCell) {
       event.preventDefault();
       closePicker(true);
+      return;
     }
+
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
+    if (event.target.closest?.("input, textarea, select") || event.target.isContentEditable
+        || document.querySelector("dialog[open]")) return;
+
+    const key = event.key.toLowerCase();
+    const button = key === "z" ? (event.shiftKey ? redoDraft : undoDraft)
+      : key === "y" && event.ctrlKey && !event.shiftKey ? redoDraft : null;
+    if (!button || button.disabled) return;
+
+    event.preventDefault();
+    if (selectedCell) closePicker(true);
+    button.click();
   });
 
   window.addEventListener("resize", positionPicker);
