@@ -1,6 +1,6 @@
 # API一覧と実装予定
 
-本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。現在の画面は `GET /api/courses` と `GET /api/plan`、`PUT /api/plan` を使っています。`/api/profile`、`/api/enrollments`、`GET /api/subjects`、`GET /api/lectures` は新DBを使います。初回は `python -m flask --app main init-db` で科目・講義を登録できます。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
+本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。`/api/profile`、`/api/enrollments`、`GET /api/subjects`、`GET /api/lectures` は新DBを使います。初回は `python -m flask --app main init-db` で科目・講義を登録できます。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
 
 ## 実装済みの本体API
 
@@ -196,7 +196,9 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 { "error": "entrance は 2023〜2026 の入学年度を指定してください" }
 ```
 
-`GET /api/subjects` は保存したコースで科目を絞り込み、入学年度に応じて標準の学期を決めます。`GET /api/lectures` は保存したコースで講義を絞り込みます。現在の画面は引き続き `/api/plan` を使い、そちらの設定と履修計画は `local_plan` に保存します。 [科目・講義一覧の実装](../back/api/catalog_api.py)
+`GET /api/subjects` は保存したコースで科目を絞り込み、入学年度に応じて標準の学期を決めます。`GET /api/lectures` は保存したコースで講義を絞り込みます。
+
+履修下書きは、保存済みの `planUntil` と `className` で時間割を開きます。クラスが未定の場合は、Aクラスの時間割を表示します。学期やクラスを選ぶと、最新の設定のうち選んだ項目を更新して `PUT /api/profile` に4項目を送ります。学期の選択は、履修予定を何学期まで判定に含めるかにも反映されます。保存に失敗した場合は前に表示していた設定に戻し、理由を画面に表示します。 [時間割の設定](../static/src/main.js)
 
 ### `GET /api/enrollments`・`PUT /api/enrollments/{subjectId}/{term}`
 

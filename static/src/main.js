@@ -1,11 +1,7 @@
 import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
-import { ListApi } from "../js/list-api.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
-import {
-  COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots,
-  readPagePreference, writePagePreference,
-} from "../js/utils.js";
+import { COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
 import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
@@ -27,6 +23,7 @@ if (timetable) {
   const bottomPanel = window.matchMedia("(max-width: 768px), (pointer: coarse)");
   const termSelect = document.getElementById("draft-term");
   const classSelect = document.getElementById("draft-class");
+  const profileStatus = document.getElementById("draft-plan-profile");
   const clearDraft = document.getElementById("draft-clear");
   const undoDraft = document.getElementById("draft-undo");
   const redoDraft = document.getElementById("draft-redo");
@@ -39,6 +36,7 @@ if (timetable) {
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
   const historyByTerm = new Map(TERMS.map((term) => [term, { undo: [], redo: [] }]));
   const cells = new Map();
+  let profile;
   let creditsBySubject;
   let rules;
   let enrollments = [];
@@ -215,8 +213,11 @@ if (timetable) {
 
   function renderTerm() {
     if (selectedCell) closePicker(false);
-    const term = termSelect.value;
-    const className = classSelect.value;
+    const { planUntil } = profile;
+    const className = profile.className ?? classSelect.options[0].value;
+    const term = TERMS.includes(planUntil) ? planUntil : TERMS[0];
+    termSelect.value = term;
+    classSelect.value = className;
     draftBySlot = drafts.get(term);
     const { undo, redo } = historyByTerm.get(term);
     clearDraft.disabled = !draftBySlot.size;
@@ -267,21 +268,16 @@ if (timetable) {
     renderAnnualCredits(Number(term[0]));
   }
 
-  async function loadTimetable() {
-    const profileStatus = document.getElementById("draft-plan-profile");
-    const settings = Promise.all([ListApi.getPlan(), judgmentInput.then((input) => input.profile)])
-      .then(([plan, profile]) => {
-        profileStatus.textContent = `${profile.entrance}年度入学・${COURSE_TYPES[profile.courseType]}`;
-        if (profile.className) classSelect.value = profile.className;
-        return TERMS.includes(plan.term) ? plan.term : TERMS[0];
-      })
-      .catch(() => {
-        profileStatus.textContent = "履修設定を取得できませんでした。";
-        return TERMS[0];
-      });
+  function setFiltersDisabled(disabled) {
+    termSelect.disabled = disabled;
+    classSelect.disabled = disabled;
+  }
 
+  async function loadTimetable() {
     try {
-      const [lectures, term, input] = await Promise.all([Api.getLectures(), settings, judgmentInput]);
+      const [lectures, input] = await Promise.all([Api.getLectures(), judgmentInput]);
+      profile = input.profile;
+      profileStatus.textContent = `${profile.entrance}年度入学・${COURSE_TYPES[profile.courseType]}`;
       enrollments = input.enrollments;
       creditsBySubject = new Map(input.subjects.map(({ id, credits }) => [id, credits]));
       rules = input.rules;
@@ -303,22 +299,45 @@ if (timetable) {
       draftStorageKey = `projectbig6:timetable-draft:v1:${input.profile.entrance}:${input.profile.courseType}`;
       restoreDrafts();
       refreshDraftRequirements();
-      const selectedTerm = readPagePreference("timetable-term");
-      termSelect.value = TERMS.includes(selectedTerm) ? selectedTerm : term;
       renderTerm();
-      termSelect.disabled = false;
-      classSelect.disabled = false;
+      setFiltersDisabled(false);
     } catch {
+      if (!profile) profileStatus.textContent = "履修設定を取得できませんでした。";
       status.textContent = "講義候補を取得できませんでした。ページを再読み込みしてください。";
       annualCredits.textContent = "";
     }
   }
 
-  termSelect.addEventListener("change", () => {
-    writePagePreference("timetable-term", termSelect.value);
-    renderTerm();
-  });
-  classSelect.addEventListener("change", renderTerm);
+  async function saveFilters(event) {
+    if (termSelect.disabled) return;
+    const change = event.currentTarget === termSelect
+      ? { planUntil: termSelect.value }
+      : { className: classSelect.value };
+    setFiltersDisabled(true);
+    clearDraft.disabled = undoDraft.disabled = redoDraft.disabled = true;
+    if (selectedCell) closePicker(false);
+    status.textContent = "履修設定を保存中…";
+    try {
+      const current = await Api.getProfile();
+      const saved = await Api.putProfile({ ...current, ...change });
+      if (saved.entrance !== profile.entrance || saved.courseType !== profile.courseType) {
+        location.reload();
+        return;
+      }
+      profile = saved;
+      renderTerm();
+      window.dispatchEvent(new CustomEvent("profile-changed", { detail: profile }));
+      if (!status.textContent) status.textContent = "履修設定を保存しました。";
+    } catch (error) {
+      renderTerm();
+      status.textContent = `履修設定を保存できませんでした。 ${error.message}`;
+    } finally {
+      setFiltersDisabled(false);
+    }
+  }
+
+  termSelect.addEventListener("change", saveFilters);
+  classSelect.addEventListener("change", saveFilters);
   undoDraft.addEventListener("click", () => {
     const wasFocused = document.activeElement === undoDraft;
     restoreHistory("undo", "redo");
@@ -393,7 +412,7 @@ if (timetable) {
 
   timetable.addEventListener("click", (event) => {
     const cell = event.target.closest("button.cell");
-    if (!cell || cell.disabled) return;
+    if (!cell || cell.disabled || termSelect.disabled) return;
 
     if (selectedCell) {
       closePicker(false);
@@ -457,7 +476,7 @@ if (timetable) {
 
   options.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-course-id]");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || termSelect.disabled) return;
 
     const course = courses.get(button.dataset.courseId);
     const current = courses.get(draftBySlot.get(slotKey(selectedSlot())));
