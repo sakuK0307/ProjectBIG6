@@ -23,17 +23,23 @@ if (timetable) {
   const bottomPanel = window.matchMedia("(max-width: 768px), (pointer: coarse)");
   const termSelect = document.getElementById("draft-term");
   const classSelect = document.getElementById("draft-class");
+  const clearDraft = document.getElementById("draft-clear");
+  const undoDraft = document.getElementById("draft-undo");
+  const redoDraft = document.getElementById("draft-redo");
+  const storageStatus = document.getElementById("draft-storage-status");
   const status = document.getElementById("timetable-status");
   const annualCredits = document.getElementById("draft-annual-credits");
   const courses = new Map();
   const candidatesBySlot = new Map();
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
+  const historyByTerm = new Map(TERMS.map((term) => [term, { undo: [], redo: [] }]));
   const cells = new Map();
   let creditsBySubject;
   let rules;
   let enrollments = [];
   let draftBySlot;
   let selectedCell;
+  let draftStorageKey;
   const judgmentInput = getJudgmentInput();
   loadRequirements(judgmentInput);
 
@@ -103,18 +109,96 @@ if (timetable) {
     annualCredits.textContent = `${label} ${units} / ${annualCreditLimit} 単位（残り ${remaining} 単位、${gpaLabel}）`;
   }
 
+  function canDraft(course, term) {
+    if (!course.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) return false;
+    const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
+    return eligibility !== "earned" && eligibility !== "pending"
+      && (!course.isRetake || eligibility === "retake");
+  }
+
+  function showStorageStatus(message) {
+    storageStatus.textContent = message;
+    storageStatus.hidden = !message;
+  }
+
+  function restoreDrafts() {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(draftStorageKey));
+    } catch {
+      showStorageStatus("保存した下書きを読み込めませんでした。");
+      return;
+    }
+
+    // 開講コードから時間枠を復元し、消えた講義や重複した枠は読み飛ばす。
+    const restoredSubjects = new Set();
+    for (const [term, draft] of drafts) {
+      if (!Array.isArray(saved?.[term])) continue;
+      for (const id of saved[term]) {
+        const course = courses.get(id);
+        if (!course || restoredSubjects.has(course.subjectId) || !canDraft(course, term)) continue;
+        const keys = course.schedules.map(slotKey);
+        if (keys.some((key) => draft.has(key))) continue;
+        for (const key of keys) draft.set(key, course.id);
+        restoredSubjects.add(course.subjectId);
+      }
+    }
+  }
+
+  function refreshDraftRequirements() {
+    updateDraftRequirements([...drafts].flatMap(([term, draft]) =>
+      [...new Set(draft.values())].map((id) => ({ term, subjectId: courses.get(id).subjectId, score: null })),
+    ));
+  }
+
+  function saveDrafts() {
+    const saved = Object.fromEntries([...drafts]
+      .filter(([, draft]) => draft.size)
+      .map(([term, draft]) => [term, [...new Set(draft.values())]]));
+    try {
+      localStorage.setItem(draftStorageKey, JSON.stringify(saved));
+      showStorageStatus("");
+    } catch {
+      showStorageStatus("下書きをこのブラウザに保存できませんでした。");
+    }
+  }
+
+  function recordDraftEdit() {
+    const { undo, redo } = historyByTerm.get(termSelect.value);
+    // 連続コマを含め、編集前の学期全体を一度に戻せるようにする。
+    undo.push(new Map(draftBySlot));
+    redo.length = 0;
+  }
+
+  function applyDraftChange() {
+    saveDrafts();
+    renderTerm();
+    refreshDraftRequirements();
+  }
+
+  function restoreHistory(from, to) {
+    const term = termSelect.value;
+    const history = historyByTerm.get(term);
+    const previous = history[from].pop();
+    if (!previous) return;
+    history[to].push(new Map(draftBySlot));
+    drafts.set(term, previous);
+    applyDraftChange();
+  }
+
   function renderTerm() {
     if (selectedCell) closePicker(false);
     const term = termSelect.value;
     const className = classSelect.value;
     draftBySlot = drafts.get(term);
+    const { undo, redo } = historyByTerm.get(term);
+    clearDraft.disabled = !draftBySlot.size;
+    undoDraft.disabled = !undo.length;
+    redoDraft.disabled = !redo.length;
     candidatesBySlot.clear();
 
     for (const course of courses.values()) {
-      if (!course.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) continue;
-      const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
-      if (eligibility === "earned" || eligibility === "pending") continue;
-      if (course.isRetake && eligibility !== "retake") continue;
+      if (!canDraft(course, term)) continue;
       if (course.className && !course.className.includes(className)) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
@@ -170,6 +254,9 @@ if (timetable) {
           });
         }
       }
+      draftStorageKey = `projectbig6:timetable-draft:v1:${input.profile.entrance}:${input.profile.courseType}`;
+      restoreDrafts();
+      refreshDraftRequirements();
       termSelect.value = term;
       renderTerm();
       termSelect.disabled = false;
@@ -182,6 +269,23 @@ if (timetable) {
 
   termSelect.addEventListener("change", renderTerm);
   classSelect.addEventListener("change", renderTerm);
+  undoDraft.addEventListener("click", () => {
+    const wasFocused = document.activeElement === undoDraft;
+    restoreHistory("undo", "redo");
+    if (wasFocused && undoDraft.disabled) redoDraft.focus({ preventScroll: true });
+  });
+  redoDraft.addEventListener("click", () => {
+    const wasFocused = document.activeElement === redoDraft;
+    restoreHistory("redo", "undo");
+    if (wasFocused && redoDraft.disabled) undoDraft.focus({ preventScroll: true });
+  });
+  clearDraft.addEventListener("click", () => {
+    if (!window.confirm(`${TERM_LABEL(termSelect.value)}の下書きをクリアしますか？`)) return;
+    recordDraftEdit();
+    draftBySlot.clear();
+    applyDraftChange();
+    undoDraft.focus({ preventScroll: true });
+  });
   const timetableReady = loadTimetable();
   setupPdfImport({
     async refresh() {
@@ -302,6 +406,7 @@ if (timetable) {
 
     const course = courses.get(button.dataset.courseId);
     const current = courses.get(draftBySlot.get(slotKey(selectedSlot())));
+    recordDraftEdit();
     if (current) {
       for (const schedule of current.schedules) draftBySlot.delete(slotKey(schedule));
     }
@@ -309,10 +414,7 @@ if (timetable) {
       for (const schedule of course.schedules) draftBySlot.set(slotKey(schedule), course.id);
     }
     closePicker(true);
-    renderTerm();
-    updateDraftRequirements([...drafts].flatMap(([term, draft]) =>
-      [...new Set(draft.values())].map((id) => ({ term, subjectId: courses.get(id).subjectId, score: null })),
-    ));
+    applyDraftChange();
   });
 
   closeButton.addEventListener("click", () => closePicker(true));
@@ -327,7 +429,21 @@ if (timetable) {
     if (event.key === "Escape" && selectedCell) {
       event.preventDefault();
       closePicker(true);
+      return;
     }
+
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey === event.metaKey) return;
+    if (event.target.closest?.("input, textarea, select") || event.target.isContentEditable
+        || document.querySelector("dialog[open]")) return;
+
+    const key = event.key.toLowerCase();
+    const button = key === "z" ? (event.shiftKey ? redoDraft : undoDraft)
+      : key === "y" && event.ctrlKey && !event.shiftKey ? redoDraft : null;
+    if (!button || button.disabled) return;
+
+    event.preventDefault();
+    if (selectedCell) closePicker(true);
+    button.click();
   });
 
   window.addEventListener("resize", positionPicker);

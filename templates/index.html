@@ -27,7 +27,12 @@
                 <option value="B">Bクラス</option>
               </select>
             </label>
+            <div class="draft-history" role="group" aria-label="この学期の下書きの変更履歴">
+              <button type="button" id="draft-undo" aria-keyshortcuts="Control+Z Meta+Z" title="Ctrl+Z / ⌘Z" disabled>元に戻す</button>
+              <button type="button" id="draft-redo" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z" title="Ctrl+Shift+Z / Ctrl+Y / ⌘⇧Z" disabled>やり直す</button>
+            </div>
           </div>
+          <p id="draft-storage-status" role="status" hidden></p>
           <p id="draft-annual-credits" role="status"></p>
           <p id="timetable-status" role="status">講義候補を読み込み中…</p>
           <p id="pdfImportStatus" role="status" hidden></p>
@@ -129,6 +134,9 @@
 
       </aside>
 
+    </div>
+    <div class="draft-clear-area">
+      <button type="button" id="draft-clear" disabled>この学期の下書きをクリア</button>
     </div>
   </main>
 
