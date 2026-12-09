@@ -1,6 +1,6 @@
 # API一覧と実装予定
 
-本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。現在の画面は `GET /api/courses` と `GET /api/plan`、`PUT /api/plan` を使っています。新DBの7表は定義済みで、`init-db` で科目・講義を登録できます。この文書の「新DBを使うAPI案」は、各画面を新DBにつなぐための未実装の仕様です。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
+本体APIのURLは、`main.py` で起動したFlaskアプリを基準にします。現在の画面は `GET /api/courses` と `GET /api/plan`、`PUT /api/plan` を使っています。`/api/profile`、`/api/enrollments`、`GET /api/subjects`、`GET /api/lectures` は新DBを使います。初回は `python -m flask --app main init-db` で科目・講義を登録できます。[本体API](../main.py)・[新DBのモデル](../back/models/catalog.py)
 
 ## 実装済みの本体API
 
@@ -79,27 +79,29 @@
 - `plan` は科目IDがキーです。科目ごとに1件以上の `attempts` を指定し、点数は0〜100の整数または `null`（予定）にします。科目ごとの `code` は任意の文字列です。
 - `PUT` の本文が不正な場合は HTTP `400` を返します。JSONには `error` と、個別の理由を並べた `details` が入ります。[保存処理](../main.py)
 
-## 新DBを使うAPI案（未実装）
+## 新DBを使うAPI
 
 履修リストと時間割は、`enrollments` の同じ履修レコードを共有する予定です。1行は「1科目を1学期に履修する記録」です。先進と総合で共通の科目IDを使い、必修・選択や卒業要件の集計枠は、`profile` で選ばれたコースに応じて取得します。卒業判定と成績推移はサーバーで計算する案です。
 
-| メソッド | パス | 用途 |
-| --- | --- | --- |
-| `GET` | `/api/subjects` | 選択中のコースの科目一覧を取得する。 |
-| `GET` | `/api/lectures` | 講義一覧を取得する。`term` と `subject` は任意。 |
-| `GET`・`PUT` | `/api/profile` | 入学年度、コース、クラス、予定の集計終了学期を取得・保存する。 |
-| `GET` | `/api/enrollments` | 選択中のコースの履修記録を取得する。`term` は任意。 |
-| `PUT` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を作成・置き換えする。 |
-| `POST` | `/api/enrollments/{subjectId}/{term}/move` | 履修1回分を別の学期へ移す。 |
-| `DELETE` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を取り消す。 |
-| `GET` | `/api/judgment` | 進級・卒業・プログラム修了の判定を取得する。`upto` は任意。 |
-| `GET` | `/api/grades` | 8学期分の成績推移を取得する。 |
+| メソッド | パス | 用途 | 状態 |
+| --- | --- | --- | --- |
+| `GET` | `/api/subjects` | 選択中のコースの科目一覧を取得する。 | 実装済み |
+| `GET` | `/api/lectures` | 講義一覧を取得する。`term` と `subject` は任意。 | 実装済み |
+| `GET`・`PUT` | `/api/profile` | 入学年度、コース、クラス、予定の集計終了学期を取得・保存する。 | 実装済み |
+| `GET` | `/api/enrollments` | 選択中のコースの履修記録を取得する。`term` は任意。 | 実装済み |
+| `PUT` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を作成・置き換えする。 | 実装済み |
+| `POST` | `/api/enrollments/{subjectId}/{term}/move` | 履修1回分を別の学期へ移す。 | 実装済み |
+| `DELETE` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を取り消す。 | 実装済み |
+| `GET` | `/api/judgment` | 進級・卒業・プログラム修了の判定を取得する。`upto` は任意。 | 予定 |
+| `GET` | `/api/grades` | 8学期分の成績推移を取得する。 | 予定 |
 
 APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整数を使います。講義コード `code` と `lectureCode` は文字列です。保存時に、対象の時間割年度と講義コードから `lectures.id` を引き、`enrollments.lecture_id` に保存します。以下の科目IDは説明用です。
 
 ### `GET /api/subjects`
 
-選択中のコースで履修できる科目を1科目1件で返します。`kind`、`credits`、`dept`、`marks` は `credits` から、`categories` は `subject_categories` から取得します。入学年度による標準学期の例外がある場合は、その値を `stdTerm` に使います。
+選択中のコースで履修できる科目を1科目1件で返します。`kind`、`credits`、`dept`、`marks` は `credits` から、`categories` は `subject_categories` から取得します。選択中のコースと入学年度は `profile` から取得し、未登録の場合は先進コース・2025年度入学として扱います。入学年度による標準学期の例外がある場合は、その値を `stdTerm` に使います。
+
+`group` は履修リストの見出しに使う科目のグループ名です。`subjects.group_name` から取得します。たとえば、研究開発リテラシーの `group` は `"情報工学専門科目"` です。
 
 ```json
 [
@@ -109,8 +111,9 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
     "credits": 1,
     "kind": "選必",
     "dept": "総合基礎部門",
+    "group": "",
     "stdTerm": "1前",
-    "categories": ["総選", "総計"],
+    "categories": ["総計", "総選"],
     "marks": { "PC": "", "DE": "", "HM": "", "NS": "" },
     "isMajor": false,
     "isDsai": false
@@ -120,7 +123,9 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 ### `GET /api/lectures?term=1前&subject=1`
 
-選択中のコースの科目に紐づく講義を返します。`term=1前` は対象学年が1年で、開講期が前期または通年の講義を指定します。`subject=1` は科目ID `1` に絞ります。指定を省いた条件では絞り込みを行いません。たとえば科目が分かっている再履修の候補を学年を問わず探す場合、`subject` だけを指定し、画面で開講期を絞れます。
+選択中のコースの科目に紐づく講義を、DBに登録されている最新の時間割年度から返します。`term=1前` は対象学年が1年で、開講期が前期または通年の講義を指定します。`subject=1` は科目ID `1` に絞ります。`term` と `subject` は省略できます。不正な学期や科目IDの形式を指定すると `400` を返します。たとえば科目が分かっている再履修の候補を学年を問わず探す場合、`subject` だけを指定し、画面で開講期を絞れます。
+
+`terms` は、その講義が対象とする学期の配列です。講義 `641101` は `["1前"]`、通年の卒業研究 `644801` は `["4前", "4後"]` を返します。クエリの `term` は取得時の絞り込み条件で、応答の `terms` は講義ごとの対象学期です。たとえば通年講義を `?term=4前` で取得した場合も、`terms` には `["4前", "4後"]` が入ります。
 
 ```json
 [
@@ -130,6 +135,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
     "subjectName": "英語コミュニケーションⅠ",
     "credits": 1,
     "semester": "前期",
+    "terms": ["1前"],
     "weekday": "水",
     "periods": [3],
     "className": "A",
@@ -143,32 +149,66 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 月曜3・4限なら、`lecture_times` の開始 `3` と終了 `4` から `weekday: "月"`、`periods: [3, 4]` を返します。日時未定なら `weekday: null`、`periods: []` です。隔週講義は `biweekly` が `"A"` または `"B"`、毎週の講義は `null` になります。該当する講義がなければ空配列を返します。
 
+複数の曜日に時間枠がある講義は `weekday: null`、`periods: []` とし、曜日別の時間枠を `slots` に返します。たとえば月曜3・4限と木曜2限なら、`slots` は `[{"weekday":"月","periods":[3,4]},{"weekday":"木","periods":[2]}]` です。
+
 ### `GET /api/profile`・`PUT /api/profile`
 
-1人分の設定を取得・保存します。`PUT` の本文と応答は次の形式です。保存前の既定値として、2025年度入学・先進コース・クラス未定・`3前` を使う案です。
+1人分の設定を、`profile` テーブルの `id = 1` に保存します。 [実装](../back/api/profile_api.py)・[テーブル定義](../back/models/catalog.py#L89)
+
+#### `GET /api/profile`
+
+保存済みの設定を `200 OK` とJSONで返します。保存前に取得したときは、次の初期値を返します。DBへの保存は `PUT` で行います。
 
 ```json
 {
   "entrance": 2025,
   "courseType": "advanced",
-  "className": "B",
+  "className": null,
   "planUntil": "3前"
 }
 ```
 
-`entrance` は入学年度を表す整数です。`courseType` は `advanced` または `general`、`className` は `A`、`B`、未定を表す `null` のいずれかです。`planUntil` は予定を集計する最終学期で、`1前`〜`4後` のいずれかを `profile.plan_until` に保存します。コースを変更すると各一覧がそのコースで絞り込まれます。保存した履修記録は保持され、元のコースに戻すと再び表示されます。
+#### `PUT /api/profile`
+
+4項目すべてをJSONで送ります。初回は行を作成し、以降は同じ行の設定全体を更新します。成功すると `200 OK` と保存した設定を返します。
+
+| フィールド | 指定できる値 | 意味 |
+| --- | --- | --- |
+| `entrance` | 2023〜2026の整数 | 入学年度 |
+| `courseType` | `"advanced"` または `"general"` | 先進プロジェクトコースまたは総合コース |
+| `className` | `"A"`、`"B"`、`null` | クラス。未定なら `null` を送る。 |
+| `planUntil` | `"1前"`〜`"4後"` | 履修予定を何学期まで集計するか。 |
+
+次の例では、2026年度入学・総合コース・Bクラス・4年後期までの設定を保存します。リクエストと成功時の応答は同じ形です。
+
+```json
+{
+  "entrance": 2026,
+  "courseType": "general",
+  "className": "B",
+  "planUntil": "4後"
+}
+```
+
+必須項目の不足や入力値の誤りがあれば `400 Bad Request` を返し、前回の設定が残ります。次は `entrance` に `2027` を送った場合の応答です。
+
+```json
+{ "error": "entrance は 2023〜2026 の入学年度を指定してください" }
+```
+
+`GET /api/subjects` は保存したコースで科目を絞り込み、入学年度に応じて標準の学期を決めます。`GET /api/lectures` は保存したコースで講義を絞り込みます。現在の画面は引き続き `/api/plan` を使い、そちらの設定と履修計画は `local_plan` に保存します。 [科目・講義一覧の実装](../back/api/catalog_api.py)
 
 ### `GET /api/enrollments`・`PUT /api/enrollments/{subjectId}/{term}`
 
-`GET` は選択中のコースの履修記録を配列で返します。`?term=1前` を指定すると1年前期の記録に絞ります。`PUT` は指定した科目・学期の履修を作成するか、既存の1回分を置き換えます。
+`GET` は選択中のコースの履修記録を `200 OK` と配列で返します。`?term=1前` を指定すると1年前期の記録に絞ります。該当なしは空配列です。コースを変えて一覧から外れた記録は保持され、元のコースに戻すと再び取得できます。 [実装](../back/api/enrollment_api.py)
 
-たとえば `PUT /api/enrollments/1/1前` に次のJSONを送ります。
+`PUT` は指定した科目・学期の履修を作成するか、既存の1回分を置き換えます。科目IDは `GET /api/subjects`、講義コードは `GET /api/lectures` で取得できます。たとえば `PUT /api/enrollments/1/1前` に次のJSONを送ります。
 
 ```json
 { "score": 85, "lectureCode": "641105" }
 ```
 
-応答は保存した1回分です。`GET` でも配列の各要素は同じ形式です。
+成功時は `200 OK` と保存した1回分を返します。`GET` でも配列の各要素は同じ形式です。
 
 ```json
 { "subjectId": 1, "term": "1前", "score": 85, "lectureCode": "641105", "status": "passed" }
@@ -176,7 +216,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 - `score` と `lectureCode` は両方を送ります。未入力の点数や未選択の講義は `null` で保存します。
 - `score` は0〜100の整数、または `null` です。`status` は `null` なら `planned`、60点以上なら `passed`、60点未満なら `failed` です。
-- 講義を指定するときは、科目IDと開講期が履修記録と合うものを選びます。通年講義は前期・後期のどちらにも紐づけられます。
+- 講義を指定するときは、`GET /api/lectures` と同じ最新の時間割年度から、科目IDと開講期が履修記録と合うものを選びます。通年講義は前期・後期のどちらにも紐づけられます。
 - 時間割で講義だけを変える場合も現在の `score` を送り、履修リストで点数だけを変える場合も現在の `lectureCode` を送ります。
 
 ### `POST /api/enrollments/{subjectId}/{term}/move`
@@ -187,11 +227,11 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 { "to": "1後", "lectureCode": null }
 ```
 
-サーバーは移動先への保存と元の行の取り消しを1つのトランザクションで実行し、移動後の履修レコードを返します。移動先に同じ科目の履修があれば `409` を返します。元と同じ学期が選ばれた場合は、画面側でリクエストを省きます。
+サーバーは記録の学期と講義を1回の更新で変更し、`200 OK` と移動後の履修レコードを返します。移動先に同じ科目の履修があれば `409 Conflict` を返し、両方の履修記録がそのまま残ります。移動元と移動先が同じ学期なら `400 Bad Request` を返します。
 
 ### `DELETE /api/enrollments/{subjectId}/{term}`
 
-指定した履修1回分を取り消し、`204 No Content` を返します。対象の履修がすでに消えている場合も `204` です。講義との紐づけだけを外す場合は、現在の点数と `lectureCode: null` を `PUT` で送ります。
+選択中のコースの履修1回分を取り消し、`204 No Content` を返します。対象の記録がすでに消えている場合や、そのコースの一覧に表示されない場合も `204` です。講義との紐づけだけを外す場合は、現在の点数と `lectureCode: null` を `PUT` で送ります。
 
 ### `GET /api/judgment?upto=2後`
 
@@ -254,7 +294,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 | HTTP | 条件 | 応答 |
 | --- | --- | --- |
-| `400` | 学期・点数・設定の値が不正、必須フィールドの不足、指定した講義の科目や開講期が合わない。 | `{"error":"理由"}` |
+| `400` | 科目ID・学期・点数・設定の値が不正、必須フィールドの不足、指定した講義コードが最新年度にない、講義の科目や開講期が合わない。 | `{"error":"理由"}` |
 | `404` | 登録先の科目が選択中のコースにない、または学期を移す元の履修がない。 | `{"error":"理由"}` |
 | `409` | 学期を移す先に同じ科目の履修がある。 | `{"error":"理由"}` |
 
@@ -265,9 +305,8 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 ### 実装時に詰める点
 
 - 複数年度の時間割を扱う場合の年度の指定方法と、過年度に履修した講義の参照方法。
-- 同一講義に複数曜日の時間枠がある場合のレスポンス形式。上の `weekday`・`periods` は1曜日の例です。
 - 既存画面を切り替えるときの `/api/plan` の扱いと、保存済みの履修計画を引き継ぐかどうか。引き継ぐ場合は、文字列の旧科目IDと新しい整数IDを対応づけます。
-- 既存の履修リストが見出しに使う `group` と、卒業判定に必要な `rules` を新しい画面へ渡す方法。
+- 卒業判定に必要な `rules` を新しい画面へ渡す方法。
 
 ## 独立した講義情報API（仮実装）
 

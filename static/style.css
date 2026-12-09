@@ -106,6 +106,13 @@ button.cell.empty:enabled.selected {
   border-color: #548b72;
 }
 
+button.cell.enrolled:not(.selected) {
+  background: #dce7fa;
+  border-color: #afc4df;
+  color: #24466f;
+  white-space: pre-line;
+}
+
 #course-picker {
   position: fixed;
   z-index: 1;
@@ -190,8 +197,8 @@ button.cell.empty:enabled.selected {
 
 #course-options button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
   gap: 4px;
   width: 100%;
   border: 1px solid #cdd9e8;
@@ -220,8 +227,70 @@ button.cell.empty:enabled.selected {
   color: #183f31;
 }
 
+.draft-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.draft-history {
+  display: flex;
+  gap: 4px;
+}
+
+.draft-clear-area {
+  margin-top: 20px;
+  text-align: right;
+}
+
+.draft-history button,
+#draft-clear {
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid #afc4df;
+  border-radius: 4px;
+  background: #fff;
+  color: #315e91;
+  font: inherit;
+}
+
+.draft-history button:enabled,
+#draft-clear:enabled {
+  cursor: pointer;
+}
+
+#draft-clear:enabled {
+  border-color: #b91c1c;
+  background: #fff1f2;
+  color: #991b1b;
+}
+
+#draft-clear:enabled:hover {
+  background: #ffe4e6;
+}
+
+.draft-history button:disabled,
+#draft-clear:disabled {
+  color: #64748b;
+  background: #f1f5f9;
+}
+
+#draft-annual-credits strong {
+  color: #b91c1c;
+}
+
 .course-option-name {
+  width: 100%;
   font-weight: 600;
+}
+
+.course-option-name,
+.course-option-credits {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .course-option-credits {
@@ -230,7 +299,6 @@ button.cell.empty:enabled.selected {
   background: #edf4ff;
   color: #315e91;
   font-size: 12px;
-  white-space: nowrap;
 }
 
 button:disabled .course-option-credits {
@@ -239,7 +307,6 @@ button:disabled .course-option-credits {
 }
 
 .course-option-status {
-  grid-column: 1 / -1;
   font-size: 12px;
 }
 
@@ -275,31 +342,12 @@ button:disabled .course-option-credits {
   outline-offset: 2px;
 }
 
-#course-picker #remove-course {
-  align-self: flex-end;
-  border: 1px solid #e4cbd1;
-  background: #fff;
-  color: #8b3549;
-  cursor: pointer;
-}
-
-#course-picker #remove-course:hover {
-  background: #fff0f3;
-}
-
 /* キーボード操作時 */
 button.cell:focus-visible {
   outline: 3px solid #2563eb;
   outline-offset: 2px;
 }
 /* ページレイアウト*/
-
-.page-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 4px;
-  align-items: start;
-}
 
 .draft-section {
   min-width: 0;
@@ -342,7 +390,7 @@ button.cell:focus-visible {
   border-bottom: 1px solid #e2e8f0;
 }
 
-/* ===== 2カラムレイアウト ===== */
+/* ===== 履修下書きのレイアウト ===== */
 
 .container {
   max-width: 1440px;
@@ -350,13 +398,25 @@ button.cell:focus-visible {
 
 .page-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   align-items: start;
 }
 
 .draft-section {
   min-width: 0;
+}
+
+#sidebar #draft-requirements {
+  padding: 0;
+  box-shadow: none;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .draft-page #menuButton,
+  .draft-page #sidebar {
+    display: none;
+  }
 }
 
 /* ===== 卒業要件カード ===== */
@@ -508,6 +568,10 @@ button.cell:focus-visible {
 
 .requirements-shortfalls {
   margin-top: 12px;
+}
+
+.credit-item[hidden] {
+  display: none;
 }
 
 .sample-note {

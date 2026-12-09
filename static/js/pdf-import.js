@@ -1,8 +1,8 @@
-// 名城大学の「試験成績一覧表」の PDF を読み取る。履修リスト（list.js）が使う。
+// 名城大学の試験成績一覧表と履修登録科目確認通知書を読み取る。
 // PDF はブラウザの中だけで読み、どこにも送らない。pdf.js は初めて使うときに CDN から読み込む。
-// 入学年度とコースは固定（2025・先進）。
+// 入学年度は呼ぶ側（pdf-import-ui.js）から受け取る。科目は GET /api/subjects の科目（今のコースの科目だけ）。
 
-import { ENTRANCE, COURSE_TYPE } from "./list-rules.js";
+import { lectureSlots } from "./utils.js";
 
 // ==== PDF を読み取る（画面には触らない） ====
 const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/";
@@ -42,6 +42,7 @@ async function extractText(file) {
     cMapUrl: CMAP_URL,
     cMapPacked: true,
     standardFontDataUrl: FONT_URL,
+    isEvalSupported: false,
   }).promise;
   const pages = [];
   for (let i = 1; i <= doc.numPages; i++) {
@@ -102,7 +103,7 @@ function normName(s) {
 function toTerm(grade, period, course) {
   if (!(grade >= 1 && grade <= 4)) return null;
   let half = period.startsWith("前") ? "前" : period.startsWith("後") ? "後" : null;
-  if (!half) half = course?.terms?.[0]?.[1] || "前";
+  if (!half) half = course?.stdTerm?.[1] || "前";
   return `${grade}${half}`;
 }
 
@@ -121,7 +122,7 @@ function scoreOf(token) {
 }
 
 // 試験成績一覧表の行を読む
-function parseGrades(text, find) {
+function parseGrades(text, find, entrance) {
   const re = new RegExp(`(\\d+\\.\\d) (20\\d\\d) ${KIND} ${PERIOD} (\\S+)`, "g");
   const rows = [];
   let m;
@@ -143,7 +144,7 @@ function parseGrades(text, find) {
     }
     const year = Number(m[2]);
     const s = scoreOf(m[5]);
-    const term = course ? toTerm(year - ENTRANCE + 1, m[4], course) : null;
+    const term = course ? toTerm(year - entrance + 1, m[4], course) : null;
     rows.push({
       pdfName: pdfName.replace(/^\[遠\]/, "").replace(/\*+$/, ""),
       course,
@@ -155,21 +156,188 @@ function parseGrades(text, find) {
   return rows;
 }
 
-// 試験成績一覧表かを確かめて、科目データと照合した行の一覧を返す（科目は先進コースのものを先に探す）
-function parseText(rawText, courses) {
+// 別枠の不合格科目は「科目名・担当教員・期間・区分・点数」の順で載る。
+function parseFailedGrades(rawText, find, grade) {
+  const lines = rawText.split("\n").map((line) => flatten(line).trim());
+  const section = lines.findIndex((line) => line.replace(/ /g, "").includes("不合格授業科目"));
+  if (section < 0) return [];
+
+  const ending = new RegExp(` ${PERIOD} ${KIND} (\\d{1,2})(?= |$)`, "g");
+  const rows = [];
+  for (const line of lines.slice(section + 1)) {
+    let start = 0;
+    for (const match of line.matchAll(ending)) {
+      const words = line.slice(start, match.index).trim().split(" ");
+      start = match.index + match[0].length;
+      const score = Number(match[3]);
+      if (score >= 60 || !words[0]) continue;
+
+      let course = null;
+      let pdfName = words[0];
+      // 同じ横の行に複数列があっても、各列の先頭から科目名を照合する。
+      for (let length = words.length; length > 0; length--) {
+        const name = words.slice(0, length).join(" ");
+        course = find(name);
+        if (course) {
+          pdfName = name;
+          break;
+        }
+      }
+      const term = course ? toTerm(grade, match[1], course) : null;
+      rows.push({
+        pdfName, course, term, score,
+        problem: !course ? "科目表にない不合格科目です" : !term ? "不合格科目の学期を決められませんでした" : undefined,
+      });
+    }
+  }
+  return rows;
+}
+
+// 履修登録確認通知書の行を読む。講義番号で /api/lectures の講義を探し、
+// 科目名・開講期・曜日と時限が一致する行は講義ごと、合わなくても科目名で科目が決まる行は講義未定で取り込む
+function parseRegistration(rawText, courses, year, grade, { lectures, timetableYear }) {
+  const subjects = new Map(courses.map((course) => [course.id, course]));
+  const byCode = new Map(lectures.map((lecture) => [String(lecture.code), lecture]));
+  const names = new Map();
+  for (const course of courses) {
+    const name = normName(course.name);
+    if (!names.has(name)) names.set(name, []);
+    names.get(name).push(course);
+  }
+  const pattern = new RegExp(
+    `^(?:([月火水木金土日])\\s*([1-7])\\s*限\\s*|集中\\s*)?(\\d{6})\\s*(前期(?:集中)?|後期(?:集中)?|通年)\\s*${KIND}\\s*\\d+(?:\\.\\d+)?(?:\\s|$)(.*)`,
+  );
+  const continuation = new RegExp(
+    `^([月火水木金土日])\\s*([1-7])\\s*限\\s*(前期|後期|通年)\\s*${KIND}(?=\\s|$)`,
+  );
+  const seen = new Map();
+  const rows = [];
+  let lastRow;
+  for (const rawLine of rawText.split("\n")) {
+    const line = flatten(rawLine).trim();
+    const match = line.match(pattern);
+    if (!match) {
+      const extra = line.match(continuation);
+      const lastSlot = lastRow?.slots.at(-1);
+      if (extra && lastSlot?.day === extra[1] && lastSlot.period + 1 === Number(extra[2])
+        && lastRow.semester === extra[3] && lastRow.kind === extra[4]) {
+        lastRow.slots.push({ day: extra[1], period: Number(extra[2]) });
+      } else if (line) {
+        lastRow = undefined;
+      }
+      continue;
+    }
+    const [, weekday, slot, code, period, kind, tail] = match;
+    const semester = period.slice(0, 2);
+    const key = `${code}/${semester}`;
+    const previous = seen.get(key);
+    if (previous) {
+      if (weekday && !previous.slots.some(
+        (time) => time.day === weekday && time.period === Number(slot),
+      )) previous.slots.push({ day: weekday, period: Number(slot) });
+      lastRow = previous;
+      continue;
+    }
+    const lecture = byCode.get(code);
+    let pdfName = code;
+    let namedCourses;
+    const words = tail.split(" ").slice(0, 12);
+    for (let length = words.length; length > 0; length--) {
+      const name = words.slice(0, length).join(" ");
+      namedCourses = names.get(normName(name));
+      if (!namedCourses) continue;
+      pdfName = `${name.replace(/\*+$/, "")}（${code}）`;
+      break;
+    }
+    const row = {
+      pdfName, lecture, namedCourses, course: null, term: null, lectureCode: code, semester, kind,
+      slots: weekday ? [{ day: weekday, period: Number(slot) }] : [],
+      problem: year > Number(timetableYear) ? `時間割データは${timetableYear}年度までです` : undefined,
+    };
+    seen.set(key, row);
+    rows.push(row);
+    lastRow = row;
+  }
+
+  // 曜日・時限がそろってから判定する。時間割と一致すれば講義ごと、
+  // 一致しなくても科目名が 1 科目に決まれば科目と学期だけ（講義未定）で取り込む
+  const byAttempt = new Map();
+  for (const row of rows) {
+    const { lecture, namedCourses } = row;
+    delete row.lecture;
+    delete row.namedCourses;
+    if (row.problem) continue;
+    const course = subjects.get(lecture?.subjectId);
+    const expected = lectureSlots(lecture);
+    const matches = course && namedCourses?.includes(course) && lecture.semester === row.semester
+      && expected.length === row.slots.length && expected.every(({ day, period }) =>
+        row.slots.some((slot) => slot.day === day && slot.period === period));
+    if (matches) {
+      row.course = course;
+    } else if (namedCourses?.length === 1) {
+      row.course = namedCourses[0];
+      row.noLecture = true;
+    } else {
+      row.problem = namedCourses ? "同じ名前の科目が複数あります" : "選択中のコースに同じ名前の科目がありません";
+      continue;
+    }
+    row.isRetakeLecture = course === row.course && lecture.isRetake && (matches || year === timetableYear);
+    row.term = toTerm(grade, row.semester, row.course);
+    if (!row.term) {
+      row.problem = "通知書から学年・学期を決められませんでした";
+      continue;
+    }
+    const attempt = `${row.course.id}/${row.term}`;
+    const other = byAttempt.get(attempt);
+    if (other) row.problem = other.problem = "同じ科目・学期に異なる講義番号があります";
+    else byAttempt.set(attempt, row);
+  }
+  return rows;
+}
+
+// 科目データと照合した行を返す。講義データは通知書のときだけ取得する。
+async function parseText(rawText, courses, entrance, loadRegistrationCatalog) {
   const text = flatten(rawText);
+  const compact = text.replace(/ /g, "");
+  const registration = compact.match(/(20\d{2})年度履修登録(?:科目)?確認通知書/);
+  const grades = compact.match(/(?:(20\d{2})年度)?試験成績一覧表/);
+  const issued = issuedOf(text);
+  if (!registration && !grades) return { kind: null, issued, rows: [] };
+
+  const year = Number((registration ?? grades)[1]) || null;
+  const declaredGrade = compact.match(/年次:?([1-4])年次/);
+  const inferredGrade = year == null ? null : year - entrance + 1;
+  const grade = declaredGrade ? Number(declaredGrade[1]) : inferredGrade;
+  const hasDocumentYearAndGrade = year != null && declaredGrade != null;
+  const gradeNote = hasDocumentYearAndGrade
+    ? grade !== inferredGrade ? "設定の入学年度から計算した学年と異なるため、PDFに記載された年次を使います。" : ""
+    : "PDFに年度または年次の記載がないため、設定の入学年度から学年を計算します。";
+
+  if (registration) {
+    const catalog = await loadRegistrationCatalog();
+    return { kind: "registration", issued, year, grade, gradeNote, timetableYear: catalog.timetableYear,
+      rows: parseRegistration(rawText, courses, year, grade, catalog) };
+  }
+
   const index = new Map();
-  const ordered = [...courses.filter((c) => c.courseType === "both" || c.courseType === COURSE_TYPE), ...courses];
-  for (const c of ordered) {
+  for (const c of courses) {
     const key = normName(c.name);
     if (!index.has(key)) index.set(key, c);
   }
+  // PDF の科目名から、このアプリの科目を探す（見つからなければ null）
   const find = (name) => index.get(normName(name)) || null;
-  const isGrades = text.replace(/ /g, "").includes("試験成績一覧表");
-  return { isGrades, issued: issuedOf(text), rows: isGrades ? parseGrades(text, find) : [] };
+  // 成績一覧表には前年度までの成績も載るため、各行の年度から学年を求める。
+  const firstAcademicYear = hasDocumentYearAndGrade ? year - grade + 1 : entrance;
+  const rows = parseGrades(text, find, firstAcademicYear);
+  for (const failed of parseFailedGrades(rawText, find, grade)) {
+    const same = !failed.problem && rows.some((row) =>
+      !row.problem && row.course.id === failed.course.id && row.term === failed.term);
+    if (!same) rows.push(failed);
+  }
+  return { kind: "grades", issued, year, grade, gradeNote, rows };
 }
 
-// PDF ファイルを読み取って結果を返す：{ isGrades, issued, rows: [{ pdfName, course, term, score, result, note, problem }] }
-export async function readPdf(file, courses) {
-  return parseText(await extractText(file), courses);
+// PDF ファイルを読んで、書類の種類と、科目と照合した行を返す（画面から呼ぶ入り口）
+export async function readPdf(file, courses, entrance, loadRegistrationCatalog) {
+  return parseText(await extractText(file), courses, entrance, loadRegistrationCatalog);
 }

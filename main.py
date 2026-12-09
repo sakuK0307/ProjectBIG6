@@ -4,12 +4,18 @@ from pathlib import Path
 from flask import Flask, jsonify, render_template, request, send_from_directory
 from sqlalchemy.dialects.sqlite import insert
 
+from back.api.catalog_api import catalog_api
+from back.api.enrollment_api import enrollment_api
+from back.api.profile_api import ENTRANCE_YEAR_ERROR, is_valid_entrance_year, profile_api
 from back.db import db, init_db
 from back.enums import CourseType
 from back.models.model import LocalPlan
 
 app = Flask(__name__)
 init_db(app)
+app.register_blueprint(catalog_api)
+app.register_blueprint(profile_api)
+app.register_blueprint(enrollment_api)
 
 LOCAL_PLAN_ID = 1
 TERMS = ("1前", "1後", "2前", "2後", "3前", "3後", "4前", "4後")
@@ -89,8 +95,8 @@ def plan_errors(body):
     if body.get("term") not in TERMS:
         errors.append("term は 1前〜4後 の学期を指定してください")
     entrance = body.get("entrance")
-    if type(entrance) is not int or entrance not in range(2023, 2027):
-        errors.append("entrance は 2023〜2026 の入学年度を指定してください")
+    if not is_valid_entrance_year(entrance):
+        errors.append(ENTRANCE_YEAR_ERROR)
     if body.get("courseType") not in COURSE_TYPES:
         errors.append("courseType は advanced または general を指定してください")
 
