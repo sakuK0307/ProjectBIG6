@@ -1,6 +1,6 @@
 import { Api } from "./api.js";
 import { readPdf } from "./pdf-import.js";
-import { esc, TERM_LABEL } from "./utils.js";
+import { enrollmentEligibility, esc, TERM_LABEL } from "./utils.js";
 
 const registrationCatalogYear = 2026;
 
@@ -25,7 +25,8 @@ export function setupPdfImport({ refresh, notify }) {
       return `<td>${term}</td><td>${esc(result)}</td>`;
     }
     const slots = row.slots.map(({ day, period }) => `${day}曜${period}限`).join("・");
-    return `<td>${term}</td><td>${esc(row.problem || (row.noLecture ? "時間割にないため科目と学期だけ取り込みます" : slots || "時間割枠外"))}</td>`;
+    const timing = row.noLecture ? "時間割にないため科目と学期だけ取り込みます" : slots || "時間割枠外";
+    return `<td>${term}</td><td>${esc(row.problem || `${row.attemptLabel}・${timing}`)}</td>`;
   }
 
   importButton.addEventListener("click", () => byId("pdfInput").click());
@@ -43,6 +44,17 @@ export function setupPdfImport({ refresh, notify }) {
         const lectures = await Api.getLectures();
         return { lectures, timetableYear: registrationCatalogYear };
       });
+      if (importResult.kind === "registration") {
+        const enrollments = await Api.getEnrollments();
+        for (const row of importResult.rows) {
+          if (row.problem) continue;
+          const eligibility = enrollmentEligibility(enrollments, row.course.id, row.term);
+          if (eligibility === "earned") row.problem = "以前の学期に修得済みです";
+          else if (eligibility === "pending") row.problem = "以前の学期に成績未確定の履修があります";
+          else if (row.isRetakeLecture && eligibility !== "retake") row.problem = "再履修には以前の学期の不合格記録が必要です";
+          else row.attemptLabel = eligibility === "retake" ? "再履修" : "初履修";
+        }
+      }
       renderImport();
     } catch (err) {
       importBody.innerHTML = `<h2 id="importTitle">読み取れませんでした</h2>

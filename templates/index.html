@@ -1,174 +1,36 @@
+{% extends "base.html" %}
 
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ProjectBIG6 | 履修下書き</title>
-  
-<link rel="stylesheet"
-      href="{{ url_for('static', filename='style.css') }}">
+{% block title %}履修下書き{% endblock %}
+{% block body_class_attribute %} class="draft-page"{% endblock %}
 
-<link rel="stylesheet"
-      href="{{ url_for('static', filename='header.css') }}">
+{% block head %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/pdf-import.css') }}">
+  <script src="{{ url_for('static', filename='src/main.js') }}" type="module"></script>
+{% endblock %}
 
-<style>
-  @view-transition {
-    navigation: auto;
-  }
-
-  ::view-transition-group(*) {
-    animation-duration: 160ms;
-    animation-timing-function: ease-out;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    ::view-transition {
-      display: none;
-    }
-  }
-
-  .timetable-header {
-    view-transition-name: project-header;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    gap: 4px 16px;
-    margin-bottom: 0;
-    padding: 8px max(24px, calc((100% - 1392px) / 2));
-    font-family: system-ui, sans-serif;
-    line-height: 1.4;
-  }
-
-  .timetable-header .logo {
-    justify-self: start;
-    color: #fff;
-    font-size: 20px;
-    font-weight: 700;
-    text-decoration: none;
-  }
-
-  .timetable-header .navigation {
-    gap: 4px;
-    margin: 0;
-  }
-
-  .timetable-header .navigation a,
-  .timetable-header .menu-button {
-    display: inline-grid;
-    min-height: 44px;
-    place-items: center;
-    border-radius: 4px;
-  }
-
-  .timetable-header .navigation a {
-    position: relative;
-    padding: 8px 12px;
-    font-size: 14px;
-    white-space: nowrap;
-  }
-
-  .timetable-header .navigation a[aria-current="page"] {
-    background: #24366a;
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .timetable-header .navigation a[aria-current="page"]::after {
-    position: absolute;
-    inset: auto 12px 3px;
-    height: 2px;
-    border-radius: 4px;
-    background: #93c5fd;
-    content: "";
-  }
-
-  .timetable-header .menu-button {
-    display: inline-flex;
-    justify-self: end;
-    align-items: center;
-    gap: 6px;
-    padding: 0 10px;
-    border: 1px solid #7787aa;
-    font-size: 14px;
-  }
-
-  .timetable-header .menu-button span {
-    font-size: 18px;
-  }
-
-  .timetable-header .menu-button:hover,
-  .timetable-header .menu-button[aria-expanded="true"] {
-    background: #334155;
-  }
-
-  .timetable-header :is(a, button):focus-visible {
-    outline: 2px solid #bfdbfe;
-    outline-offset: 2px;
-  }
-
-  @media (max-width: 600px) {
-    .timetable-header {
-      grid-template-columns: minmax(0, 1fr) auto;
-      padding: 8px 12px 4px;
-    }
-
-    .timetable-header .navigation {
-      grid-column: 1 / -1;
-      grid-row: 2;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      padding-top: 4px;
-      border-top: 1px solid #3b4d7c;
-    }
-
-    .timetable-header .navigation a {
-      padding-inline: 4px;
-    }
-  }
-</style>
-
-<script src="{{ url_for('static', filename='src/main.js') }}" defer></script>
-
-<script src="{{ url_for('static', filename='src/graduation-requirements.js') }}"
-        type="module"></script>
-
-</head>
-
-<body>
-
-  <!-- ヘッダー -->
-  <header class="header timetable-header">
-
-    <a class="logo" href="{{ url_for('home') }}">ProjectBIG6</a>
-
-    <nav class="navigation" aria-label="ページ移動">
-      <a href="{{ url_for('home') }}" aria-current="page">履修下書き</a>
-      <a href="{{ url_for('list_page') }}">履修リスト</a>
-      <a href="{{ url_for('check_page') }}">卒業判定</a>
-    </nav>
-
-    <button
-      type="button"
-      id="menuButton"
-      class="menu-button"
-      aria-controls="sidebar"
-      aria-expanded="false">
-      <span aria-hidden="true">☰</span> メニュー
-    </button>
-
-  </header>
-
-  <!-- メイン画面 -->
+{% block content %}
   <main class="container">
-    <div class="page-layout">
+    <div class="page-layout" id="draft-layout">
 
       <section class="draft-section">
         <header>
           <h1>履修下書き</h1>
           <p>時間割を作成しましょう</p>
-          <p id="draft-plan-profile" data-url="{{ url_for('get_plan') }}" role="status">
+          <p id="draft-plan-profile" role="status">
             履修設定を読み込み中…
           </p>
+          <div class="draft-filters">
+            <label>学期 <select id="draft-term" disabled></select></label>
+            <label>クラス
+              <select id="draft-class" disabled>
+                <option value="A">Aクラス</option>
+                <option value="B">Bクラス</option>
+              </select>
+            </label>
+          </div>
+          <p id="draft-annual-credits" role="status"></p>
+          <p id="timetable-status" role="status">講義候補を読み込み中…</p>
+          <p id="pdfImportStatus" role="status" hidden></p>
         </header>
 
         <div class="timetable">
@@ -177,7 +39,7 @@
       </section>
 
       <!-- 卒業要件カード -->
-      <aside class="requirements-card">
+      <aside class="requirements-card" id="draft-requirements">
 
         <div class="requirements-header">
           <h2>卒業要件</h2>
@@ -279,45 +141,8 @@
     </div>
 
     <ul id="course-options"></ul>
-    <button type="button" id="remove-course" hidden>登録を削除</button>
 
   </section>
+{% endblock %}
 
-  <!-- 右側のサイドバー -->
-  <aside id="sidebar" class="sidebar" aria-hidden="true">
-
-    <button
-      id="closeButton"
-      class="close-button"
-      aria-label="メニューを閉じる">
-      ×
-    </button>
-
-    <h2>MENU</h2>
-
-  </aside>
-
-  <script>
-    (async () => {
-      const profile = document.getElementById("draft-plan-profile");
-      const courseNames = new Map([
-        ["general", "総合コース"],
-        ["advanced", "先進プロジェクトコース"],
-      ]);
-
-      try {
-        const response = await fetch(profile.dataset.url, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-        const { entrance, courseType } = await response.json();
-        const courseName = courseNames.get(courseType);
-        if (!Number.isInteger(entrance) || !courseName) throw new Error("履修設定の形式が不正です");
-
-        profile.textContent = `${entrance}年度入学・${courseName}`;
-      } catch {
-        profile.textContent = "入学年度とコース区分を取得できませんでした。";
-      }
-    })();
-  </script>
-</body>
-</html>
+{% block requirements %}{% endblock %}

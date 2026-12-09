@@ -131,7 +131,8 @@
     grid-column: 1 / -1;
     grid-row: 2;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     padding-top: 4px;
     border-top: 1px solid #3b4d7c;
   }
@@ -179,6 +180,28 @@ body.menu-open main.container {
 
 main.container {
   transition: margin-right 0.3s ease;
+}
+
+@media (width > 768px) {
+  .draft-page main.container {
+    --draft-left-margin: max(0px, calc((100% - 1440px) / 2));
+    width: min(100%, 1440px);
+    margin-left: var(--draft-left-margin);
+    margin-right: auto;
+    transition: width 0.3s ease;
+  }
+
+  body.draft-page.menu-open main.container {
+    width: min(1440px, calc(100% - var(--draft-left-margin) - var(--sidebar-width)));
+    margin-right: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draft-page main.container,
+  .draft-page #sidebar {
+    transition: none;
+  }
 }
 
 /* ==== ヘッダーの設定（今の入学年度・コース・クラスと ✎。動きは static/js/settings.js） ==== */

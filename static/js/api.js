@@ -41,7 +41,7 @@ const getRules = () => (rulesPromise ||= request("GET", "/static/data/rules.json
 }));
 
 // 判定・成績の計算に使う材料（科目・履修記録・設定・判定の決まり）をまとめて読む
-async function judgeInput() {
+export async function getJudgmentInput() {
   const [subjects, enrollments, profile, rules] = await Promise.all([
     request("GET", "/api/subjects"), request("GET", "/api/enrollments"), request("GET", "/api/profile"), getRules(),
   ]);
@@ -75,7 +75,7 @@ export const Api = {
   // planUntil："3前" などを渡すと、履修予定（点数なし）はその学期までの分だけを数える。点数が入った回は全部数える
   // （卒業判定ページと ☰ メニューの卒業要件カード。設定の planUntil を渡す）。渡さなければ全部の回で数える
   getJudgment: async ({ planUntil } = {}) => {
-    const input = await judgeInput();
+    const input = await getJudgmentInput();
     if (planUntil) {
       input.enrollments = input.enrollments.filter((e) => e.score != null || termIndex(e.term) <= termIndex(planUntil));
     }

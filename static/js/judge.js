@@ -273,6 +273,18 @@ const gpOf = (score, rules) => {
   return g;
 };
 
+export function annualGpa(enrollments, creditsBySubject, rules, year) {
+  let units = 0;
+  let gradePointsTenths = 0;
+  for (const { subjectId, term, score } of enrollments) {
+    if (Number(term[0]) !== year || score == null) continue;
+    const credits = creditsBySubject.get(subjectId) ?? 0;
+    units += credits;
+    gradePointsTenths += Math.round(gpOf(score, rules) * 10) * credits;
+  }
+  return units ? gradePointsTenths / (10 * units) : null;
+}
+
 // 成績概況 A〜E（rules.status[前|後][学年-1]。4 年は "-"）。units：修得単位、major：そのうち専門
 function statusOf(term, grade, units, major, rules) {
   const rule = rules.status[term[1]]?.[grade - 1];
