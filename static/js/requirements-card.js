@@ -7,7 +7,7 @@
 // 履修が変わったら（list.js が "enrollments-changed" を送る）、判定だけ読み直して描き直す。
 
 import { Api } from "./api.js";
-import { COURSE_TYPES, REQS, TERM_LABEL } from "./utils.js";
+import { COURSE_TYPES, REQS, TERM_LABEL, readPagePreference, writePagePreference } from "./utils.js";
 
 const card = document.querySelector(".sidebar-requirements");
 const programSelect = document.getElementById("requirements-program");
@@ -26,7 +26,9 @@ async function load() {
     const judgment = await Api.getJudgment({ planUntil: profile.planUntil });
     let programs = judgment.programs;
     for (const p of programs) programSelect.add(new Option(`${p.id} — ${p.name}`, p.id));
-    programSelect.value = programs.some((p) => p.id === "DE") ? "DE" : programs[0].id;
+    const selectedProgram = readPagePreference("graduation-program");
+    programSelect.value = programs.some(({ id }) => id === selectedProgram)
+      ? selectedProgram : programs.find(({ id }) => id === "DE")?.id ?? programs[0].id;
 
     // 項目ごとの「対象科目」の欄（合計の 2 項目には付けない）
     const counted = subjects.filter((s) => s.kind !== "自由");
@@ -83,7 +85,10 @@ async function load() {
     note.textContent = `${TERM_LABEL(profile.planUntil)}までの履修予定を含めています（設定で変えられます）。`;
     render();
     programSelect.disabled = false;
-    programSelect.addEventListener("change", render);
+    programSelect.addEventListener("change", () => {
+      writePagePreference("graduation-program", programSelect.value);
+      render();
+    });
 
     // 履修が変わったら判定を読み直す。続けて何度も来たら、最後の 1 回の結果だけを描く
     let latest = 0;

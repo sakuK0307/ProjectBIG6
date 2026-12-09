@@ -2,7 +2,10 @@ import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { ListApi } from "../js/list-api.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
-import { COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
+import {
+  COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots,
+  readPagePreference, writePagePreference,
+} from "../js/utils.js";
 import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
@@ -300,7 +303,8 @@ if (timetable) {
       draftStorageKey = `projectbig6:timetable-draft:v1:${input.profile.entrance}:${input.profile.courseType}`;
       restoreDrafts();
       refreshDraftRequirements();
-      termSelect.value = term;
+      const selectedTerm = readPagePreference("timetable-term");
+      termSelect.value = TERMS.includes(selectedTerm) ? selectedTerm : term;
       renderTerm();
       termSelect.disabled = false;
       classSelect.disabled = false;
@@ -310,7 +314,10 @@ if (timetable) {
     }
   }
 
-  termSelect.addEventListener("change", renderTerm);
+  termSelect.addEventListener("change", () => {
+    writePagePreference("timetable-term", termSelect.value);
+    renderTerm();
+  });
   classSelect.addEventListener("change", renderTerm);
   undoDraft.addEventListener("click", () => {
     const wasFocused = document.activeElement === undoDraft;

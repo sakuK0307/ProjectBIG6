@@ -1,5 +1,5 @@
 import { judgmentJson, PROGRAMS } from "../js/judge.js";
-import { COURSE_TYPES, PASS, REQS } from "../js/utils.js";
+import { COURSE_TYPES, PASS, REQS, readPagePreference, writePagePreference } from "../js/utils.js";
 
 const programSelect = document.getElementById("requirements-program");
 const profile = document.getElementById("requirements-profile");
@@ -25,7 +25,8 @@ export function updateSavedRequirements(enrollments) {
 for (const [id, name] of PROGRAMS) {
   programSelect.add(new Option(`${id} — ${name}`, id));
 }
-programSelect.value = "DE";
+const selectedProgram = readPagePreference("graduation-program");
+programSelect.value = PROGRAMS.some(([id]) => id === selectedProgram) ? selectedProgram : "DE";
 
 export async function loadRequirements(input) {
   try {
@@ -97,7 +98,10 @@ export async function loadRequirements(input) {
     };
     recalculate();
     programSelect.disabled = false;
-    programSelect.addEventListener("change", render);
+    programSelect.addEventListener("change", () => {
+      writePagePreference("graduation-program", programSelect.value);
+      render();
+    });
   } catch (error) {
     status.textContent = "表示できません";
     note.textContent = "科目データまたは履修計画を読み込めませんでした。";

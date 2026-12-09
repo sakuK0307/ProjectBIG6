@@ -46,6 +46,22 @@ export const cleanScore = (v) =>
 
 // "3前" → "3年前期"
 export const TERM_LABEL = (t) => `${t[0]}年${t[1]}期`;
+
+export function readPagePreference(name) {
+  try {
+    return localStorage.getItem(`projectbig6:page-preference:${name}`);
+  } catch {
+    return null;
+  }
+}
+
+export function writePagePreference(name, value) {
+  try {
+    localStorage.setItem(`projectbig6:page-preference:${name}`, value);
+  } catch {
+    // 保存が使えないブラウザでも、画面内の切り替えは続ける。
+  }
+}
 // 講義のコマを [{ day, period }] の並びにする。
 // /api/lectures は、1 つの曜日なら weekday・periods、複数の曜日なら slots: [{ weekday, periods }] で返す。
 // PDF から読んだ行は、もとから slots: [{ day, period }] の形。
