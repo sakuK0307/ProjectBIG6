@@ -2,7 +2,7 @@ import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { ListApi } from "../js/list-api.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
-import { COURSE_TYPES, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
+import { COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
 import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
@@ -83,14 +83,16 @@ if (timetable) {
     const subjectsByTerm = new Map(
       TERMS.filter((term) => Number(term[0]) === year).map((term) => [term, new Set()]),
     );
-    for (const { subjectId, term } of enrollments) subjectsByTerm.get(term)?.add(subjectId);
+    for (const { subjectId, term, score } of enrollments) {
+      if (score == null || score >= PASS) subjectsByTerm.get(term)?.add(subjectId);
+    }
     for (const [term, subjects] of subjectsByTerm) {
       for (const id of drafts.get(term).values()) subjects.add(courses.get(id).subjectId);
     }
     const units = [...subjectsByTerm.values()].flatMap((subjects) => [...subjects])
       .reduce((total, subjectId) => total + (creditsBySubject.get(subjectId) ?? 0), 0);
     const previousGpa = annualGpa(enrollments, creditsBySubject, rules, year - 1);
-    const label = `${year}年次の登録・下書き（前期＋後期）`;
+    const label = `${year}年次の修得・予定・下書き（前期＋後期）`;
     if (previousGpa > gpaThreshold) {
       annualCredits.textContent = `${label} ${units} 単位。前年度 GPA ${previousGpa.toFixed(2)}（3.5 超）のため、49 単位の上限は適用されません。`;
       return;
@@ -152,6 +154,25 @@ if (timetable) {
     updateDraftRequirements([...drafts].flatMap(([term, draft]) =>
       [...new Set(draft.values())].map((id) => ({ term, subjectId: courses.get(id).subjectId, score: null })),
     ));
+  }
+
+  function discardUnavailableDrafts() {
+    let changed = false;
+    for (const [term, draft] of drafts) {
+      const history = historyByTerm.get(term);
+      const unavailable = (id) => !canDraft(courses.get(id), term);
+      // 成績取込で置き換わった下書きを、Undoで復活させない。
+      if ([...history.undo, ...history.redo].some((snapshot) => [...snapshot.values()].some(unavailable))) {
+        history.undo.length = 0;
+        history.redo.length = 0;
+      }
+      for (const [key, id] of draft) {
+        if (!unavailable(id)) continue;
+        draft.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) saveDrafts();
   }
 
   function saveDrafts() {
@@ -313,7 +334,11 @@ if (timetable) {
     async refresh() {
       await timetableReady;
       enrollments = await Api.getEnrollments();
-      if (!termSelect.disabled) renderTerm();
+      if (!termSelect.disabled) {
+        discardUnavailableDrafts();
+        renderTerm();
+        refreshDraftRequirements();
+      }
       updateSavedRequirements(enrollments);
     },
     notify(message) {

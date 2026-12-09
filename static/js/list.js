@@ -91,13 +91,14 @@ const termOptions =
 // 1 回分の入力欄（学期・点数・状態）。a が null なら、まだ登録していない空の欄
 function attemptHtml(c, a, i, attempts) {
   const st = attemptStatus(a);
+  const failed = a?.score != null && a.score < PASS;
   const eligibility = a ? enrollmentEligibility(attempts, c.id, a.term) : "first";
   const label = eligibility === "retake" ? "再履修" : eligibility === "first" ? "初回" : "";
   const no = attempts.length > 1 && label ? `<span class="attempt-no">${label}</span>` : "";
 
   return `<div class="attempt ${st.key}" data-i="${i}">
       ${no}
-      <select class="term-sel" data-i="${i}" aria-label="${esc(c.name)}の履修学期（${i + 1}回目）">${termOptions}</select>
+      <select class="term-sel" data-i="${i}" aria-label="${esc(c.name)}の履修学期（${i + 1}回目）"${failed ? ' title="後の学期を選ぶと、不合格の記録を残して再履修予定を追加します"' : ""}>${termOptions}</select>
       <input class="score" type="number" min="0" max="100" step="1" inputmode="numeric" data-i="${i}"
         placeholder="点数" aria-label="${esc(c.name)}の点数（${i + 1}回目）" ${a ? "" : "disabled"}
         value="${a && a.score != null ? a.score : ""}">
@@ -213,7 +214,8 @@ list.addEventListener("change", (e) => {
   if (!row || e.target.dataset.i == null) return;
   const id = idOf(row);
   const i = Number(e.target.dataset.i);
-  const a = attemptsOf(id)[i]; // 変える回（まだ登録していなければ undefined）
+  const attempts = attemptsOf(id);
+  const a = attempts[i]; // 変える回（まだ登録していなければ undefined）
 
   if (e.target.classList.contains("term-sel")) {
     const term = e.target.value;
@@ -222,6 +224,14 @@ list.addEventListener("change", (e) => {
       if (a) apply(id, () => Api.deleteEnrollment(id, a.term));
     } else if (!a) {
       // 新しく予定を入れた：講義はまだ決めない（時間割の「クラス未定」で選んでもらう）
+      apply(id, () => Api.putEnrollment(id, term, { score: null, lectureCode: null }));
+    } else if (a.score != null && a.score < PASS && termIndex(term) > termIndex(a.term)) {
+      e.target.value = a.term;
+      if (attempts.some((entry) => entry.term === term)) {
+        showToast("選んだ学期にはすでに履修記録があります。");
+        return;
+      }
+      // 元の成績はその学期に残し、再履修は別の学期に追加する。
       apply(id, () => Api.putEnrollment(id, term, { score: null, lectureCode: null }));
     } else {
       // 学期を変えた：前の学期の講義は新しい学期では使えないので、講義は決まっていない状態に戻す
