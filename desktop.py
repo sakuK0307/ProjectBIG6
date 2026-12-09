@@ -1,11 +1,13 @@
 """pywebview でアプリをデスクトップウィンドウとして起動する。
 
+起動時に course.json の科目を DB に取り込んでから（init-db は不要）、
 main.py の Flask アプリを裏のスレッドで動かし、そのURLを pywebview のウィンドウで開く。
 ウィンドウを閉じるとサーバーも止まる。
 
     python desktop.py
 """
 
+import json
 import os
 import sys
 import threading
@@ -36,11 +38,26 @@ if getattr(sys, "frozen", False):
     flask.Flask.auto_find_instance_path = lambda self: str(DATA_DIR)
 
 from main import app  # noqa: E402  (上の差し替えより後に読み込む必要がある)
+from back.import_catalog import CATALOG_PATH, import_catalog  # noqa: E402
 
 HOST = "127.0.0.1"
 
 
+def load_catalog():
+    """course.json の科目・講義を DB に取り込む（flask init-db と同じ処理）。
+
+    アプリを使う人は init-db を実行できないので、起動のたびにここで取り込む。
+    取り込みは科目名で同じ ID を使い回す上書きなので、何度実行しても保存済みの履修記録は消えない。
+    course.json を更新してアプリを作り直せば、次の起動で新しい科目に置き換わる。
+    """
+    data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    with app.app_context():
+        import_catalog(data)
+
+
 def main():
+    load_catalog()
+
     # ポート0にするとOSが空いているポートを選ぶので、5000番が使用中でも起動できる
     server = make_server(HOST, 0, app, threaded=True)
     port = server.socket.getsockname()[1]
