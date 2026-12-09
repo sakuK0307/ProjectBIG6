@@ -214,7 +214,7 @@ if (timetable) {
   function renderTerm() {
     if (selectedCell) closePicker(false);
     const { planUntil } = profile;
-    const className = profile.className ?? classSelect.options[0].value;
+    const className = profile.className ?? "";
     const term = TERMS.includes(planUntil) ? planUntil : TERMS[0];
     termSelect.value = term;
     classSelect.value = className;
@@ -240,7 +240,7 @@ if (timetable) {
 
     for (const course of courses.values()) {
       if (!canDraft(course, term)) continue;
-      if (course.className && !course.className.includes(className)) continue;
+      if (className && course.className && !course.className.includes(className)) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
         if (!candidatesBySlot.has(key)) candidatesBySlot.set(key, []);
@@ -312,7 +312,7 @@ if (timetable) {
     if (termSelect.disabled) return;
     const change = event.currentTarget === termSelect
       ? { planUntil: termSelect.value }
-      : { className: classSelect.value };
+      : { className: classSelect.value || null };
     setFiltersDisabled(true);
     clearDraft.disabled = undoDraft.disabled = redoDraft.disabled = true;
     if (selectedCell) closePicker(false);

@@ -198,7 +198,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 `GET /api/subjects` は保存したコースで科目を絞り込み、入学年度に応じて標準の学期を決めます。`GET /api/lectures` は保存したコースで講義を絞り込みます。
 
-履修下書きは、保存済みの `planUntil` と `className` で時間割を開きます。クラスが未定の場合は、Aクラスの時間割を表示します。学期やクラスを選ぶと、最新の設定のうち選んだ項目を更新して `PUT /api/profile` に4項目を送ります。学期の選択は、履修予定を何学期まで判定に含めるかにも反映されます。保存に失敗した場合は前に表示していた設定に戻し、理由を画面に表示します。 [時間割の設定](../static/src/main.js)
+履修下書きは、保存済みの `planUntil` と `className` で時間割を開きます。学期やクラスを選ぶと、最新の設定のうち選んだ項目を更新して `PUT /api/profile` に4項目を送ります。クラスで「未定」を選ぶと `className: null` を保存し、全クラスの講義を候補にします。学期の選択は、履修予定を何学期まで判定に含めるかにも反映されます。保存に失敗した場合は前に表示していた設定に戻し、理由を画面に表示します。 [時間割の設定](../static/src/main.js)
 
 ### `GET /api/enrollments`・`PUT /api/enrollments/{subjectId}/{term}`
 
