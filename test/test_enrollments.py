@@ -91,6 +91,37 @@ class EnrollmentApiTest(unittest.TestCase):
         self.select_course("advanced")
         self.assertEqual(self.client.get("/api/enrollments").json, [saved])
 
+    def test_draft_delete_requires_an_ungraded_record_with_the_expected_lecture(self):
+        url = f"/api/enrollments/{self.subject_id}/1前"
+        query = {"draftLectureCode": self.lecture_code}
+        other_term = self.save(self.subject_id, "2前", None, self.lecture_code)
+        self.save(self.subject_id, "1前", None, self.lecture_code)
+        graded = self.save(self.subject_id, "1前", 85, self.lecture_code)
+
+        self.assertEqual(self.client.delete(url, query_string=query).status_code, 409)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [graded, other_term])
+
+        planned = self.save(self.subject_id, "1前", None, self.lecture_code)
+        wrong_lecture = self.client.delete(url, query_string={"draftLectureCode": "old-code"})
+        self.assertEqual(wrong_lecture.status_code, 409)
+        self.assertIn("error", wrong_lecture.json)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [planned, other_term])
+
+        deleted = self.client.delete(url, query_string=query)
+        self.assertEqual((deleted.status_code, deleted.data), (204, b""))
+        self.assertEqual(self.client.get("/api/enrollments").json, [other_term])
+
+    def test_draft_delete_with_an_empty_code_requires_an_unassigned_lecture(self):
+        url = f"/api/enrollments/{self.subject_id}/1前"
+        query = {"draftLectureCode": ""}
+        linked = self.save(self.subject_id, "1前", None, self.lecture_code)
+        self.assertEqual(self.client.delete(url, query_string=query).status_code, 409)
+        self.assertEqual(self.client.get("/api/enrollments").json, [linked])
+
+        self.save(self.subject_id, "1前", None)
+        self.assertEqual(self.client.delete(url, query_string=query).status_code, 204)
+        self.assertEqual(self.client.get("/api/enrollments").json, [])
+
     def test_invalid_inputs_keep_the_current_record(self):
         saved = self.save(self.subject_id, "1前", 85, self.lecture_code)
         url = f"/api/enrollments/{self.subject_id}/1前"
