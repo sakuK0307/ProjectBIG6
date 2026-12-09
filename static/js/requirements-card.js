@@ -7,15 +7,16 @@
 // 履修が変わったら（list.js が "enrollments-changed" を送る）、判定だけ読み直して描き直す。
 
 import { Api } from "./api.js";
-import { COURSE_TYPES, REQS, TERM_LABEL, readPagePreference, writePagePreference } from "./utils.js";
+import { COURSE_TYPES, REQS, TERM_LABEL, renderGraduationCreditTotal, readPagePreference, writePagePreference } from "./utils.js";
 
 const card = document.querySelector(".sidebar-requirements");
 const programSelect = document.getElementById("requirements-program");
 const profileText = document.getElementById("requirements-profile");
 const status = document.getElementById("requirements-status");
 const note = document.getElementById("requirements-note");
+const total = document.getElementById("requirements-total");
 const shortfalls = document.getElementById("requirements-shortfalls");
-const items = card ? [...card.querySelectorAll(".credit-item")] : [];
+const items = card ? [...card.querySelectorAll(".credit-list .credit-item")] : [];
 const programKeys = new Set(["◎", "※", "○"]);
 
 // 判定・科目・設定を読んでカードを描き、プログラムの切り替えと履修の変更に合わせて描き直すようにする
@@ -49,6 +50,7 @@ async function load() {
     // 選んでいるプログラムの 9 項目・不足単位数・対象科目を描く
     function render() {
       const { id: p, name, items: rows, done } = programs.find((x) => x.id === programSelect.value);
+      renderGraduationCreditTotal(total, rows);
       profileText.textContent = `${name}（${p}）／ ${COURSE_TYPES[profile.courseType]}`;
       status.textContent = done ? "充足" : "未充足";
       status.classList.toggle("is-complete", done);

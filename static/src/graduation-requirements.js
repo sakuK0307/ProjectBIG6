@@ -1,12 +1,13 @@
 import { judgmentJson, PROGRAMS } from "../js/judge.js";
-import { COURSE_TYPES, PASS, REQS, readPagePreference, writePagePreference } from "../js/utils.js";
+import { COURSE_TYPES, PASS, REQS, renderGraduationCreditTotal, readPagePreference, writePagePreference } from "../js/utils.js";
 
 const programSelect = document.getElementById("requirements-program");
 const profile = document.getElementById("requirements-profile");
 const status = document.getElementById("requirements-status");
 const note = document.getElementById("requirements-note");
+const total = document.getElementById("requirements-total");
 const shortfalls = document.getElementById("requirements-shortfalls");
-const items = [...document.querySelectorAll(".requirements-card .credit-item")];
+const items = [...document.querySelectorAll(".requirements-card .credit-list .credit-item")];
 const programKeys = new Set(["◎", "※", "○"]);
 let draftEnrollments = [];
 let earnedEnrollments = [];
@@ -56,6 +57,7 @@ export async function loadRequirements(input) {
 
     function render() {
       const { id: p, name, items: rows, done } = judgment.programs.find(({ id }) => id === programSelect.value);
+      renderGraduationCreditTotal(total, rows);
       profile.textContent = `${name}（${p}）／ ${COURSE_TYPES[courseType]}`;
       const hasDraft = draftEnrollments.length > 0;
       status.textContent = done ? (hasDraft ? "充足見込み" : "充足") : "未充足";

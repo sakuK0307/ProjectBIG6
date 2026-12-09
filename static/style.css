@@ -570,6 +570,10 @@ button.cell:focus-visible {
   margin-top: 12px;
 }
 
+.credit-item[hidden] {
+  display: none;
+}
+
 .sample-note {
   margin: 20px 0 0;
   font-size: 11px;
