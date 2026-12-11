@@ -1,7 +1,10 @@
 import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
-import { COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots } from "../js/utils.js";
+import {
+  COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots,
+  readPagePreference, writePagePreference,
+} from "../js/utils.js";
 import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
@@ -308,10 +311,8 @@ if (timetable) {
 
   function renderTerm() {
     if (selectedCell) closePicker(false);
-    const { planUntil } = profile;
+    const term = termSelect.value;
     const className = profile.className ?? "";
-    const term = TERMS.includes(planUntil) ? planUntil : TERMS[0];
-    termSelect.value = term;
     classSelect.value = className;
     draftBySlot = drafts.get(term);
     const { undo, redo } = historyByTerm.get(term);
@@ -395,6 +396,8 @@ if (timetable) {
       draftStorageKey = `projectbig6:timetable-draft:v1:${input.profile.entrance}:${input.profile.courseType}`;
       restoreDrafts();
       refreshDraftRequirements();
+      const savedTerm = readPagePreference("timetable-term");
+      termSelect.value = TERMS.includes(savedTerm) ? savedTerm : TERMS[0];
       renderTerm();
       setFiltersDisabled(false);
     } catch {
@@ -404,17 +407,15 @@ if (timetable) {
     }
   }
 
-  async function saveFilters(event) {
+  async function saveClass() {
     if (termSelect.disabled) return;
-    const change = event.currentTarget === termSelect
-      ? { planUntil: termSelect.value }
-      : { className: classSelect.value || null };
+    const className = classSelect.value || null;
     setFiltersDisabled(true);
     if (selectedCell) closePicker(false);
     status.textContent = "履修設定を保存中…";
     try {
       const current = await Api.getProfile();
-      const saved = await Api.putProfile({ ...current, ...change });
+      const saved = await Api.putProfile({ ...current, className });
       if (saved.entrance !== profile.entrance || saved.courseType !== profile.courseType) {
         location.reload();
         return;
@@ -431,8 +432,12 @@ if (timetable) {
     }
   }
 
-  termSelect.addEventListener("change", saveFilters);
-  classSelect.addEventListener("change", saveFilters);
+  termSelect.addEventListener("change", () => {
+    if (termSelect.disabled) return;
+    writePagePreference("timetable-term", termSelect.value);
+    renderTerm();
+  });
+  classSelect.addEventListener("change", saveClass);
   undoDraft.addEventListener("click", async () => {
     const wasFocused = document.activeElement === undoDraft;
     await restoreHistory("undo");
