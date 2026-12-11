@@ -176,12 +176,22 @@ def delete_enrollment(subject_id_text, term):
     subject_id, error = parse_enrollment_key(subject_id_text, term)
     if error is not None:
         return error
-    db.session.execute(
-        delete(Enrollment).where(
-            Enrollment.subject_id == subject_id,
-            Enrollment.term == term,
-            Enrollment.subject_id.in_(course_subject_ids()),
-        )
+    statement = delete(Enrollment).where(
+        Enrollment.subject_id == subject_id,
+        Enrollment.term == term,
+        Enrollment.subject_id.in_(course_subject_ids()),
     )
+    draft_code = request.args.get("draftLectureCode")
+    if draft_code is not None:
+        matching_lecture = (
+            Enrollment.lecture_id.in_(select(CatalogLecture.id).where(CatalogLecture.code == draft_code))
+            if draft_code else Enrollment.lecture_id.is_(None)
+        )
+        statement = statement.where(Enrollment.score.is_(None), matching_lecture)
+
+    result = db.session.execute(statement)
+    if draft_code is not None and result.rowcount == 0:
+        db.session.rollback()
+        return jsonify(error="履修予定が更新されています。画面を再読み込みしてから操作してください。"), 409
     db.session.commit()
     return "", 204
