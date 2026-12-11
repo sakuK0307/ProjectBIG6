@@ -226,7 +226,7 @@ if (timetable) {
     }
   }
 
-  async function applyDraftChange(next, { historySource, removePlans = false } = {}) {
+  async function applyDraftChange(next, { historySource, removePlans = false, removeSubjectIds = [] } = {}) {
     if (termSelect.disabled) return;
     const term = termSelect.value;
     const previous = draftBySlot;
@@ -239,6 +239,7 @@ if (timetable) {
     const history = historyByTerm.get(term);
     const previousEnrollments = enrollments;
     const applied = new Map(before);
+    const createdSubjectIds = [];
     let savedCount = 0;
     let failure;
     setFiltersDisabled(true);
@@ -259,13 +260,15 @@ if (timetable) {
       for (const subjectId of changedSubjects) {
         const lectureCode = after.get(subjectId) ?? null;
         const current = enrollmentFor(term, subjectId);
-        if (removePlans && lectureCode == null && current && current.score == null) {
+        const removePlan = removePlans || historySource === "undo" || removeSubjectIds.includes(subjectId);
+        if (removePlan && lectureCode == null && current && current.score == null) {
           await Api.deleteEnrollment(subjectId, term, { draftLectureCode: current.lectureCode ?? "" });
           enrollments = enrollments.filter((entry) => entry !== current);
         } else if (lectureCode !== (current?.lectureCode ?? null)) {
           const saved = await Api.putEnrollment(subjectId, term, { score: current?.score ?? null, lectureCode });
           enrollments = enrollments.filter((entry) => entry !== current);
           enrollments.push(saved);
+          if (!current) createdSubjectIds.push(subjectId);
         }
         if (lectureCode == null) applied.delete(subjectId);
         else applied.set(subjectId, lectureCode);
@@ -281,9 +284,9 @@ if (timetable) {
       if (historySource && !failure) {
         const target = historySource === "undo" ? "redo" : "undo";
         const entry = history[historySource].pop();
-        history[target].push({ draft: previous, removePlans: entry.removePlans });
+        history[target].push({ draft: previous, removePlans: entry.removePlans, createdSubjectIds });
       } else {
-        history.undo.push({ draft: previous, removePlans });
+        history.undo.push({ draft: previous, removePlans, createdSubjectIds });
         history.redo.length = 0;
       }
       const draft = new Map();
@@ -305,7 +308,11 @@ if (timetable) {
   async function restoreHistory(from) {
     const next = historyByTerm.get(termSelect.value)[from].at(-1);
     if (next) {
-      await applyDraftChange(next.draft, { historySource: from, removePlans: from === "redo" && next.removePlans });
+      await applyDraftChange(next.draft, {
+        historySource: from,
+        removePlans: from === "redo" && next.removePlans,
+        removeSubjectIds: next.createdSubjectIds,
+      });
     }
   }
 
@@ -586,7 +593,7 @@ if (timetable) {
     const next = new Map([...draftBySlot].filter(([, id]) => id !== currentId && id !== previousId));
     if (course.id !== currentId && !placeDraft(next, course)) return;
     closePicker(true);
-    await applyDraftChange(next);
+    await applyDraftChange(next, { removePlans: course.id === currentId });
   });
 
   closeButton.addEventListener("click", () => closePicker(true));
