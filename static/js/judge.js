@@ -1,8 +1,7 @@
 // 卒業判定と成績推移の計算。バックに /api/judgment・/api/grades ができるまで、画面の中で計算する。
 // 材料：本物の /api/subjects・/api/enrollments・/api/profile と、static/data/rules.json（必要単位数・判定条件・GP など）。
-// 下の readSavedPlan・makeContext・evaluate などは、トップページの卒業要件カードも list-rules.js 経由で使う。
 
-import { cleanScore, COURSE_TYPES, PASS, REQS, TERM_LABEL, TERMS, termIndex } from "./utils.js";
+import { PASS, REQS, TERM_LABEL, TERMS, termIndex } from "./utils.js";
 
 export const PROGRAMS = [
   ["PC", "フィジカルコンピューティング"],
@@ -12,10 +11,9 @@ export const PROGRAMS = [
 ];
 // 回の並びを学期の早い順に並べ替える（並べ替えた配列をそのまま返す）
 const sortAttempts = (list) => list.sort((x, y) => termIndex(x.term) - termIndex(y.term));
-export const fmtCredit = (n) => String(n); // トップページのカードが使う（list-rules.js 経由）
 
 // 1 科目の回の並びのまとめ（再履修は最高点で判定し、予定は 60 点として数える）
-export function summaryOf(p) {
+function summaryOf(p) {
   const attempts = p?.attempts || [];
   const scores = attempts.map((a) => a.score).filter((x) => x != null);
   const best = scores.length ? Math.max(...scores) : null;
@@ -107,41 +105,13 @@ export function gradesJson({ subjects, enrollments, rules }) {
   });
 }
 
-// ---- 保存した計画を読む ----
-
-// 保存された 1 科目分を正しい形にそろえる（おかしければ null）
-function normalizePlan(v) {
-  if (!v || !Array.isArray(v.attempts)) return null;
-  const attempts = sortAttempts(
-    v.attempts.filter((a) => a && TERMS.includes(a.term)).map((a) => ({ term: a.term, score: cleanScore(a.score) })),
-  );
-  if (!attempts.length) return null;
-  // code：講義コード（履修下書きの時間割が入れる）。判定では使わないが、消さずに残す
-  return typeof v.code === "string" && v.code ? { attempts, code: v.code } : { attempts };
-}
-
-// サーバーから受け取った履修計画を、知っている科目だけにして読み込む
-// 入学年度とコースは、保存してあって正しい値のときだけ読む
-export function readSavedPlan(src, knownIds) {
-  const out = { plan: {} };
-  if (!src || typeof src !== "object") return out;
-  if (src.courseType in COURSE_TYPES) out.courseType = src.courseType;
-  if (Number.isInteger(src.entrance)) out.entrance = src.entrance;
-  for (const [id, v] of Object.entries(src.plan || {})) {
-    if (!knownIds.has(id)) continue;
-    const p = normalizePlan(v);
-    if (p) out.plan[id] = p;
-  }
-  return out;
-}
-
 // ---- 卒業要件 ----
 
 // そのコースで表示・集計する科目か
 const inCourseType = (c, type) => c.courseType === "both" || c.courseType === type;
 
 // 判定に使う材料をまとめる（entrance：入学年度。2024〜2026 年度は判定の決まりが同じなので、今は計算に使わない）
-export function makeContext({ allCourses, byId, plan, courseType, entrance, rules }) {
+function makeContext({ allCourses, byId, plan, courseType, entrance, rules }) {
   const courses = allCourses.filter((c) => inCourseType(c, courseType));
   // 卒業要件に数える科目か（このコースの科目で、自由科目でない）
   const isCounted = (c) =>
@@ -150,7 +120,7 @@ export function makeContext({ allCourses, byId, plan, courseType, entrance, rule
 }
 
 // upto の学期までの分で、プログラムごとの 9 項目と残り最低科目数（卒業研究の着手に使う）を計算する（Excel M19〜M27 の式）
-export function evaluate(ctx, upto) {
+function evaluate(ctx, upto) {
   const limit = upto ? termIndex(upto) : Infinity;
   const counted = Object.entries(ctx.plan)
     .map(([id, p]) => ({ c: ctx.byId.get(id), p, s: summaryOf(p) }))
