@@ -116,11 +116,22 @@ $("programTabs").addEventListener("click", (e) => {
 const fix = (v, d = 1) => (v == null ? "-" : v.toFixed(d));
 
 // ==== グラフ（Chart.js） ====
-// Chart.js は CDN から読む（1 回だけ）。読めなくても、表はそのまま出す
+// Chart.js は static/vendor/chartjs/ から読む（1 回だけ。ネットにつながっていなくても動く）。読めなくても、表はそのまま出す
+const CHARTJS_URL = "/static/vendor/chartjs/chart.umd.min.js";
 let chartJs = null;
-// Chart.js を読み込む（2 回目からは 1 回目の結果を使う）
+// Chart.js を読み込む（2 回目からは 1 回目の結果を使う）。読み込むと window.Chart ができる
 const loadChartJs = () =>
-  (chartJs ||= import("https://cdn.jsdelivr.net/npm/chart.js@4/auto/+esm").then((m) => m.default));
+  (chartJs ||= new Promise((resolve, reject) => {
+    if (window.Chart) return resolve(window.Chart);
+    const script = document.createElement("script");
+    script.src = CHARTJS_URL;
+    script.onload = () => resolve(window.Chart);
+    script.onerror = () => {
+      chartJs = null; // 次に呼ばれたときにもう一度試す
+      reject(new Error("グラフを描くための部品（Chart.js）を読み込めませんでした"));
+    };
+    document.head.appendChild(script);
+  }));
 let charts = []; // 描いたグラフ（描き直すときに片付ける）
 
 // 折れ線グラフ 1 つの設定。lines：[{value, label, color}]（value は学期 1 つ分から値を取り出す関数）、rules：赤い点線 [{y, label}]
