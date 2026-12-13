@@ -52,7 +52,6 @@ button?.addEventListener("click", async () => {
     form.entrance.value = String(profile.entrance);
     form.courseType.value = profile.courseType;
     form.className.value = profile.className ?? "";
-    form.planUntil.value = profile.planUntil;
   }
   save.disabled = !profile;
   dialog.showModal();
@@ -84,9 +83,9 @@ form?.addEventListener("submit", async (event) => {
     entrance: Number(form.entrance.value),
     courseType: form.courseType.value,
     className: form.className.value || null,
-    planUntil: form.planUntil.value,
+    planUntil: profile.planUntil, // 画面では使わないが、API が必須なので今の値をそのまま送る
   };
-  if (["entrance", "courseType", "className", "planUntil"].every((key) => next[key] === profile[key])) {
+  if (["entrance", "courseType", "className"].every((key) => next[key] === profile[key])) {
     dialog.close();
     return;
   }

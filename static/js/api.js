@@ -1,10 +1,6 @@
 // サーバーとのやり取りを 1 か所にまとめる。画面は Api.〇〇 だけを呼ぶ。
-// 今のバックエンド（back/api/）をそのまま呼ぶだけで、画面の側で値を足したり計算したりはしない。
-// ただし卒業判定・成績推移はバックにまだ API がないので、本物の API のデータと
-// static/data/rules.json（判定の決まり）を使って judge.js で計算する。
-
-import { gradesJson, judgmentJson } from "./judge.js";
-import { termIndex } from "./utils.js";
+// 今のバックエンド（back/api/）をそのまま呼ぶだけで、ここでは計算しない。
+// 卒業判定・成績推移は、getJudgmentInput() で材料を読み、画面の側で judge.js に渡して計算する。
 
 // サーバーに 1 回リクエストを送り、返ってきた JSON を返す（204 なら null）。
 // 失敗したら、サーバーの error の文と状態コード（e.status）を付けたエラーを投げる
@@ -71,18 +67,4 @@ export const Api = {
   // draftLectureCode を指定すると、その講義の点数未入力の履修予定だけを取り消す。
   deleteEnrollment: (subjectId, term, { draftLectureCode } = {}) =>
     request("DELETE", `${path(subjectId, term)}${q({ draftLectureCode })}`),
-
-  // 卒業判定（/api/judgment ができるまで画面の中で計算する）
-  // planUntil："3前" などを渡すと、履修予定（点数なし）はその学期までの分だけを数える。点数が入った回は全部数える
-  // （卒業判定ページと ☰ メニューの卒業要件カード。設定の planUntil を渡す）。渡さなければ全部の回で数える
-  getJudgment: async ({ planUntil } = {}) => {
-    const input = await getJudgmentInput();
-    if (planUntil) {
-      input.enrollments = input.enrollments.filter((e) => e.score != null || termIndex(e.term) <= termIndex(planUntil));
-    }
-    return judgmentJson(input);
-  },
-
-  // 成績推移 1前〜4後（/api/grades ができるまで画面の中で計算する）
-  getGrades: async () => gradesJson(await getJudgmentInput()),
 };

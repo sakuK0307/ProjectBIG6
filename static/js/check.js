@@ -1,7 +1,8 @@
 // 卒業判定ページの動き。進級・卒業の判定、プログラムごとの修了要件、成績推移を出す。
-// 計算は Api.getJudgment・Api.getGrades（/api/judgment・/api/grades の形。今は judge.js が計算）。この画面は描くだけ。
+// 計算は judge.js の judgmentJson・gradesJson（材料は getJudgmentInput() で読む）。この画面は描くだけ。
 
-import { Api } from "./api.js";
+import { getJudgmentInput } from "./api.js";
+import { gradesJson, judgmentJson } from "./judge.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
 import { esc, TERM_LABEL, readPagePreference, writePagePreference } from "./utils.js";
 
@@ -112,7 +113,7 @@ $("programTabs").addEventListener("click", (e) => {
 
 // ==== 成績（学期ごとの表 2 つと、折れ線グラフ 4 つ） ====
 // いつも 1年前期〜4年後期の 8 学期を出す。点数が入っていない学期は「-」（グラフは点なし）
-// 値は Api.getGrades() の形（/api/grades と同じ。registeredCourses・cumulative.gpa など）のまま使う
+// 値は gradesJson() の形（/api/grades と同じ。registeredCourses・cumulative.gpa など）のまま使う
 const fix = (v, d = 1) => (v == null ? "-" : v.toFixed(d));
 
 // ==== グラフ（Chart.js） ====
@@ -242,11 +243,10 @@ function renderGrades() {
 
 // 判定と成績を読み直して、ページ全体を描き直す（最初と、PDF を取り込んだあとに呼ぶ）
 async function refresh() {
-  // 判定は、点数が入った科目と、設定の「予定を含める範囲」までの履修予定で数える（メニューのカードと同じ）
-  const profile = await Api.getProfile();
-  const [nextJudgment, grades] = await Promise.all([Api.getJudgment({ planUntil: profile.planUntil }), Api.getGrades()]);
-  judgment = nextJudgment;
-  trend = grades;
+  // 判定は、保存した履修記録（点数が入った回と履修予定）を全部数える（メニューのカードと同じ）
+  const input = await getJudgmentInput();
+  judgment = judgmentJson(input);
+  trend = gradesJson(input);
   renderSummary();
   renderPrograms();
   renderGrades();

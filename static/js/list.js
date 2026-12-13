@@ -137,14 +137,17 @@ function fillSelects(row) {
 // 検索用に文字をそろえる（全角・半角と大文字・小文字の違いをなくす）
 const searchText = (value) => value.normalize("NFKC").toLowerCase();
 
-// 科目が検索語にすべて当てはまるか（科目名・部門・区分・標準学期・プログラム指定と、「2単位」のような単位数で探す）
+// 一覧の見出し：科目の系（総合基礎部門の科目は系が無いので「総合基礎部門」）
+const headingOf = (course) => course.group || "総合基礎部門";
+
+// 科目が検索語にすべて当てはまるか（科目名・系・区分・標準学期・プログラム指定と、「2単位」のような単位数で探す）
 function matchesSearch(course, terms) {
   if (!terms.length) return true;
   const marks = Object.entries(course.marks)
     .filter(([, mark]) => mark)
     .map(([program, mark]) => program + mark);
   const fields = [
-    course.name, course.dept, course.kind,
+    course.name, headingOf(course), course.kind,
     course.kind === "選必" ? "選択必修" : "",
     course.stdTerm, course.stdTerm && TERM_LABEL(course.stdTerm), ...marks,
   ].filter(Boolean).map(searchText);
@@ -153,20 +156,19 @@ function matchesSearch(course, terms) {
     : fields.some((field) => field.includes(term)));
 }
 
-const DEPARTMENT_ORDER = ["総合基礎部門", "専門教育部門"];
-// 一覧全体を描く（検索語で絞り込み、部門ごとに見出しを付けて並べる）
+// 一覧全体を描く（検索語で絞り込み、系ごとに見出しを付けて並べる。見出しの順は科目の並び順のまま）
 function renderList() {
   const terms = searchText(courseSearch.value).split(/\s+/).filter(Boolean);
-  const departments = new Map(DEPARTMENT_ORDER.map((dept) => [dept, []]));
+  const groups = new Map();
   for (const c of state.subjects) {
     if (!matchesSearch(c, terms)) continue;
-    if (!departments.has(c.dept)) departments.set(c.dept, []);
-    departments.get(c.dept).push(c);
+    const heading = headingOf(c);
+    if (!groups.has(heading)) groups.set(heading, []);
+    groups.get(heading).push(c);
   }
   const html = [];
-  for (const [dept, courses] of departments) {
-    if (!courses.length) continue;
-    html.push(`<h2 class="group-head">${esc(dept)}</h2>`);
+  for (const [heading, courses] of groups) {
+    html.push(`<h2 class="group-head">${esc(heading)}</h2>`);
     for (const course of courses) html.push(rowHtml(course));
   }
   list.innerHTML = html.join("") || `<p class="empty">該当する科目がありません</p>`;

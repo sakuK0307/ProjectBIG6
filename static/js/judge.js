@@ -1,4 +1,4 @@
-// 卒業判定と成績推移の計算。バックに /api/judgment・/api/grades ができるまで、画面の中で計算する。
+// 卒業判定と成績推移の計算。サーバーではなく、ブラウザの中で計算する。
 // 材料：本物の /api/subjects・/api/enrollments・/api/profile と、static/data/rules.json（必要単位数・判定条件・GP など）。
 
 import { PASS, REQS, TERM_LABEL, TERMS, termIndex } from "./utils.js";
