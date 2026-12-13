@@ -171,6 +171,14 @@ def move_enrollment(subject_id_text, term):
     return jsonify(enrollment_data(subject_id, target, score, body["lectureCode"]))
 
 
+@enrollment_api.delete("/enrollments")
+def delete_all_enrollments():
+    # 設定のコースの履修記録を、1 回のトランザクションでまとめて消す。
+    db.session.execute(delete(Enrollment).where(Enrollment.subject_id.in_(course_subject_ids())))
+    db.session.commit()
+    return "", 204
+
+
 @enrollment_api.delete("/enrollments/<subject_id_text>/<term>")
 def delete_enrollment(subject_id_text, term):
     subject_id, error = parse_enrollment_key(subject_id_text, term)

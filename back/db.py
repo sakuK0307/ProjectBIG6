@@ -20,7 +20,6 @@ def init_db(app):
     db.init_app(app)
 
     from back.import_catalog import init_db_command
-    from back.models import model as _models
 
     with app.app_context():
         if db.engine.dialect.name == "sqlite":

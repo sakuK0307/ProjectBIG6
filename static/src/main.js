@@ -260,7 +260,7 @@ if (timetable) {
       for (const subjectId of changedSubjects) {
         const lectureCode = after.get(subjectId) ?? null;
         const current = enrollmentFor(term, subjectId);
-        const removePlan = removePlans || historySource === "undo" || removeSubjectIds.includes(subjectId);
+        const removePlan = removePlans || removeSubjectIds.includes(subjectId);
         if (removePlan && lectureCode == null && current && current.score == null) {
           await Api.deleteEnrollment(subjectId, term, { draftLectureCode: current.lectureCode ?? "" });
           enrollments = enrollments.filter((entry) => entry !== current);

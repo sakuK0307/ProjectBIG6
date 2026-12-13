@@ -58,13 +58,10 @@ def get_subjects():
                 "name": subject.name,
                 "credits": credit.credits,
                 "kind": credit.kind,
-                "dept": credit.dept,
                 "group": subject.group_name,
                 "stdTerm": terms_by_entrance.get(str(entrance), subject.std_term),
                 "categories": categories[subject.id],
                 "marks": {},
-                "isMajor": subject.is_major,
-                "isDsai": subject.is_dsai,
             }
         subjects[subject.id]["marks"][credit.program] = credit.mark
 

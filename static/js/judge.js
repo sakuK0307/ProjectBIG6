@@ -31,7 +31,7 @@ function summaryOf(p) {
 // ==== 本物の API の形 → 計算で使う形 ====
 
 // 成績概況で「専門」の単位に数える科目か。情報工学基礎科目・情報工学専門科目のうち、自由科目でないもの
-// （/api/subjects の isMajor と同じ結果になる。DB の is_major 列を使わずに、group と kind から決める）
+// （DB の is_major 列を使わずに、group と kind から決める）
 const MAJOR_GROUPS = ["情報工学基礎科目", "情報工学専門科目"];
 const isMajor = (s) => MAJOR_GROUPS.includes(s.group) && s.kind !== "自由";
 

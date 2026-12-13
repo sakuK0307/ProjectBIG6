@@ -326,4 +326,24 @@ main.container {
   color: #fff;
 }
 
+/* 設定の窓の「履修記録をすべて削除」（消すと戻せないので、ほかの項目と線で分けて赤くする） */
+.settings-danger {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
 
+.settings-danger button {
+  padding: 6px 16px;
+  border: 1px solid #b91c1c;
+  border-radius: 6px;
+  background: #fff;
+  color: #b91c1c;
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-danger button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

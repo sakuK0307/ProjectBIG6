@@ -65,6 +65,7 @@ export const Api = {
   moveEnrollment: (subjectId, term, body) => request("POST", `${path(subjectId, term)}/move`, body),
 
   // draftLectureCode を指定すると、その講義の点数未入力の履修予定だけを取り消す。
+  deleteAllEnrollments: () => request("DELETE", "/api/enrollments"),
   deleteEnrollment: (subjectId, term, { draftLectureCode } = {}) =>
     request("DELETE", `${path(subjectId, term)}${q({ draftLectureCode })}`),
 };

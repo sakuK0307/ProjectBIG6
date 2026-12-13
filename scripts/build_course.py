@@ -8,12 +8,12 @@
     科目データの出力の初期値:    scripts/data/course.json   … DB に取り込む（flask --app main init-db）
     判定の決まりの出力の初期値:  static/data/rules.json     … 画面が直接読む
 
-    元の資料（materials/）は git に入れていないので、各自で用意して置く。
+    元の資料は git に入れていないので、各自で用意して scripts/materials/ に置く。
     Excel は成績が入っていないもの（個人情報を抜いたもの）でよい。読むのは科目の作りだけ。
 
 手で書くデータ: scripts/data/course_manual.json
-    Excel や PDF から分からないこと・Excel の誤りは、ここに書いて直す（項目の意味はファイルの中に書いてある）。
-    course.json と rules.json は自動で作るファイルなので、手で編集しない。直しはすべて course_manual.json へ。
+    Excel や PDF から分からないことと Excel の誤りは、ここに書いて直す（各項目の意味はファイル先頭の「_説明」にある）。
+    course.json と rules.json は自動で作るファイルなので、手で編集しない。直しはすべて course_manual.json に書く。
 
 処理の流れ:
     1. Excel から科目（単位数・区分・プログラム指定など）と、必要単位数・GP 表・成績概況の基準を読む
@@ -125,8 +125,8 @@ def read_courses(sheet):
 
 
 def read_requirements(book):
-    """必要単位数（9 項目）。各プログラムのシートの 19〜27 行目
-    先進コースは B 列、総合コースは O 列「総合コース用」（O が空の行は B と同じ）"""
+    """必要単位数（9 項目）。各プログラムのシートの 19〜27 行目から読む
+    先進コースは B 列、総合コースは O 列（「総合コース用」の列。O が空の行は B と同じ値）"""
     def column(program, col):
         sheet = book[program]
         return [sheet.cell(r, col).value if sheet.cell(r, col).value is not None else sheet.cell(r, 2).value
@@ -323,7 +323,7 @@ class TimetablePage:
                 continue
             code_column = columns[i - 1] if i > 0 and columns[i - 1]["kind"] == "code" else None
             if code_column is None:
-                continue   # 番号の列が無いのは集中講義などの別表
+                continue   # 番号の列が無い表（集中講義などの別表）は読まない
             right = columns[i + 1:i + 3]
             teacher_column = next((c for c in right if c["kind"] == "teacher"), None)
             room_column = next((c for c in right if c["kind"] == "room"), None)
@@ -366,7 +366,7 @@ class TimetablePage:
 
 
 def fill_missing_codes(rows, codes_in_notes):
-    """表のマスに番号が無い行に、番号を補う
+    """表のマスに時間割番号が無い行に、番号を補う
     * 欄外に「科目名（時間割番号：NNNNNN）」と書いてあるもの（卒業研究など）
     * 2 コマ続きの授業の 2 コマ目：同じ曜日・学年・科目名の、隣のコマの番号"""
     for row in rows:
@@ -516,7 +516,7 @@ def main():
         sys.exit(f"{excel_path} がありません")
     manual = json.loads(MANUAL_PATH.read_text(encoding="utf-8"))
 
-    # 1. Excel（数式のまま読む。計算結果の値は使わないので、成績が入っていなくてよい）
+    # 1. Excel（数式のまま読む。計算結果は使わないので、成績が入っていなくてよい）
     book = openpyxl.load_workbook(excel_path)
     sheet = book["成績表"]
     courses = read_courses(sheet)
