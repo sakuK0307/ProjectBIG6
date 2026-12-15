@@ -137,17 +137,21 @@ function fillSelects(row) {
 // 検索用に文字をそろえる（全角・半角と大文字・小文字の違いをなくす）
 const searchText = (value) => value.normalize("NFKC").toLowerCase();
 
-// 一覧の見出し：科目の系（総合基礎部門の科目は系が無いので「総合基礎部門」）
-const headingOf = (course) => course.group || "総合基礎部門";
+// 一覧の見出し：科目の部門。/api/subjects は部門を返さないので、系から決める
+// （系が無いのは総合基礎部門、「専門他」は他学部、それ以外の系は専門教育部門。scripts/data/course.json の dept と同じ分け方）
+const headingOf = (course) => {
+  if (!course.group) return "総合基礎部門";
+  return course.group === "専門他" ? "他学部" : "専門教育部門";
+};
 
-// 科目が検索語にすべて当てはまるか（科目名・系・区分・標準学期・プログラム指定と、「2単位」のような単位数で探す）
+// 科目が検索語にすべて当てはまるか（科目名・部門・系・区分・標準学期・プログラム指定と、「2単位」のような単位数で探す）
 function matchesSearch(course, terms) {
   if (!terms.length) return true;
   const marks = Object.entries(course.marks)
     .filter(([, mark]) => mark)
     .map(([program, mark]) => program + mark);
   const fields = [
-    course.name, headingOf(course), course.kind,
+    course.name, headingOf(course), course.group, course.kind,
     course.kind === "選必" ? "選択必修" : "",
     course.stdTerm, course.stdTerm && TERM_LABEL(course.stdTerm), ...marks,
   ].filter(Boolean).map(searchText);
@@ -156,7 +160,7 @@ function matchesSearch(course, terms) {
     : fields.some((field) => field.includes(term)));
 }
 
-// 一覧全体を描く（検索語で絞り込み、系ごとに見出しを付けて並べる。見出しの順は科目の並び順のまま）
+// 一覧全体を描く（検索語で絞り込み、部門ごとに見出しを付けて並べる。見出しの順は科目の並び順のまま）
 function renderList() {
   const terms = searchText(courseSearch.value).split(/\s+/).filter(Boolean);
   const groups = new Map();

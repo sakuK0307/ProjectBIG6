@@ -421,7 +421,7 @@ if (timetable) {
     if (selectedCell) closePicker(false);
     status.textContent = "履修設定を保存中…";
     try {
-      const current = await Api.getProfile();
+      const current = await Api.getProfile({ fresh: true }); // ほかのタブで変えた設定も反映する
       const saved = await Api.putProfile({ ...current, className });
       if (saved.entrance !== profile.entrance || saved.courseType !== profile.courseType) {
         location.reload();

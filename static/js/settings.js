@@ -35,10 +35,11 @@ function showChip(p) {
 
 window.addEventListener("profile-changed", ({ detail }) => showChip(detail));
 
-// 設定をサーバーから読み、ヘッダーの表示も新しくする（読めなければ null）
-async function loadProfile() {
+// 設定をサーバーから読み、ヘッダーの表示も新しくする（読めなければ null）。
+// fresh：ページの中で取っておいた設定を使わずに、読み直す
+async function loadProfile(fresh = false) {
   try {
-    profile = await Api.getProfile();
+    profile = await Api.getProfile({ fresh });
   } catch (e) {
     profile = null;
     console.error(e);
@@ -49,7 +50,7 @@ async function loadProfile() {
 
 button?.addEventListener("click", async () => {
   showError("");
-  if (!(await loadProfile())) showError("設定を読み込めませんでした");
+  if (!(await loadProfile(true))) showError("設定を読み込めませんでした");
   if (profile) {
     form.entrance.value = String(profile.entrance);
     form.courseType.value = profile.courseType;

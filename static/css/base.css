@@ -170,9 +170,10 @@ body.menu-open main.container {
   width: auto;
 }
 
-/* 広い画面だけ、右をサイドバーの分だけ空ける（左端は base.js が開く直前の位置に保つ）。
-   狭い画面（スマホ）は中身の上にサイドバーを重ねる */
-@media (min-width: 900px) {
+/* スマホより広い画面では、右をサイドバーの分だけ空ける（左端は base.js が開く直前の位置に保つ）。
+   ウィンドウを最大化していないときも、中身がサイドバーの下に隠れないようにする。
+   スマホ（768px 以下）は中身の上にサイドバーを重ねる。境目は履修下書きの画面（下の width > 768px）と同じ */
+@media (width > 768px) {
   body.menu-open main.container {
     margin-right: var(--sidebar-width);
   }

@@ -29,31 +29,53 @@ const q = (params) => {
 // 履修記録 1 回分の URL（/api/enrollments/{科目ID}/{学期}）を作る
 const path = (subjectId, term) => `/api/enrollments/${encodeURIComponent(subjectId)}/${encodeURIComponent(term)}`;
 
-// 判定の決まり（static/data/rules.json）を読む。変わらないので 1 回だけ読み、失敗したら次にもう一度読む
-let rulesPromise = null;
-const getRules = () => (rulesPromise ||= request("GET", "/static/data/rules.json").catch((e) => {
-  rulesPromise = null;
-  throw e;
-}));
+// 1 ページの間は変わらないものを、1 回だけ読む（ページ本体・メニューのカード・設定で結果を分け合う）。
+// 失敗したら取っておかず、次にもう一度読む
+const once = (url) => {
+  let promise = null;
+  const get = () => (promise ||= request("GET", url).catch((e) => {
+    promise = null;
+    throw e;
+  }));
+  get.set = (value) => { promise = Promise.resolve(value); }; // 保存した値に入れ替える
+  get.clear = () => { promise = null; };
+  return get;
+};
 
-// 判定・成績の計算に使う材料（科目・履修記録・設定・判定の決まり）をまとめて読む
+// 判定の決まり（static/data/rules.json）。アプリを使っている間は変わらない
+const getRules = once("/static/data/rules.json");
+// 今のコースの科目。コースが変わるのは設定を保存したときで、そのときはページを読み直す
+const getSubjects = once("/api/subjects");
+// 設定。保存したら putProfile が新しい値に入れ替える
+const getProfile = once("/api/profile");
+
+// 判定・成績の計算に使う材料（科目・履修記録・設定・判定の決まり）をまとめて読む。
+// 履修記録はいつ変わるか分からないので、毎回サーバーから読む
 export async function getJudgmentInput() {
   const [subjects, enrollments, profile, rules] = await Promise.all([
-    request("GET", "/api/subjects"), request("GET", "/api/enrollments"), request("GET", "/api/profile"), getRules(),
+    getSubjects(), request("GET", "/api/enrollments"), getProfile(), getRules(),
   ]);
   return { subjects, enrollments, profile, rules };
 }
 
 export const Api = {
-  // GET /api/subjects：今のコースの科目
-  getSubjects: () => request("GET", "/api/subjects"),
+  // GET /api/subjects：今のコースの科目（1 ページで 1 回だけ読む）
+  getSubjects,
 
   // GET /api/lectures：最新年度の時間割の講義。term・subject で絞れる
   getLectures: ({ term, subject } = {}) => request("GET", `/api/lectures${q({ term, subject })}`),
 
-  // GET・PUT /api/profile
-  getProfile: () => request("GET", "/api/profile"),
-  putProfile: (profile) => request("PUT", "/api/profile", profile),
+  // GET・PUT /api/profile。getProfile は 1 ページで 1 回だけ読む。
+  // { fresh: true } なら読み直す（設定の窓を開くとき。ほかのタブで変えた設定も出すため）
+  getProfile: ({ fresh = false } = {}) => {
+    if (fresh) getProfile.clear();
+    return getProfile();
+  },
+  putProfile: async (profile) => {
+    const saved = await request("PUT", "/api/profile", profile);
+    getProfile.set(saved);
+    return saved;
+  },
 
   // GET /api/enrollments?term=：今のコースの履修記録
   getEnrollments: (term) => request("GET", `/api/enrollments${q({ term })}`),

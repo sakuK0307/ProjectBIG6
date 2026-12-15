@@ -3,9 +3,9 @@
 // 違いは数える履修記録だけ：保存した記録（点数が入った回と履修予定）を全部数える。
 //   getJudgmentInput() … 科目・履修記録・設定・判定の決まりをまとめて読む
 //   judgmentJson()     … それを judge.js でプログラムごとの 9 項目に計算する
-// 履修が変わったら（list.js が "enrollments-changed" を送る）、判定だけ読み直して描き直す。
+// 履修が変わったら（list.js が "enrollments-changed" を送る）、履修記録だけ読み直して描き直す。
 
-import { getJudgmentInput } from "./api.js";
+import { Api, getJudgmentInput } from "./api.js";
 import { judgmentJson } from "./judge.js";
 import { COURSE_TYPES, REQS, renderGraduationCreditTotal, readPagePreference, writePagePreference } from "./utils.js";
 
@@ -93,12 +93,13 @@ async function load() {
       render();
     });
 
-    // 履修が変わったら判定を読み直す。続けて何度も来たら、最後の 1 回の結果だけを描く
+    // 履修が変わったら、履修記録だけ読み直して判定し直す（科目・設定・判定の決まりは最初に読んだものを使う）。
+    // 続けて何度も来たら、最後の 1 回の結果だけを描く
     let latest = 0;
     window.addEventListener("enrollments-changed", async () => {
       const mine = ++latest;
       try {
-        const next = judgmentJson(await getJudgmentInput());
+        const next = judgmentJson({ ...input, enrollments: await Api.getEnrollments() });
         if (mine !== latest) return;
         programs = next.programs;
         render();
