@@ -3,7 +3,7 @@ import { annualGpa } from "../js/judge.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
 import {
   COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots,
-  readPagePreference, writePagePreference,
+  readPagePreference, timetableDraftKey, writePagePreference,
 } from "../js/utils.js";
 import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
@@ -393,6 +393,7 @@ if (timetable) {
             name: lecture.subjectName,
             subjectId: lecture.subjectId,
             className: lecture.className,
+            teacher: lecture.teacher,
             credits: lecture.credits,
             terms: lecture.terms,
             isRetake: lecture.isRetake,
@@ -400,7 +401,7 @@ if (timetable) {
           });
         }
       }
-      draftStorageKey = `projectbig6:timetable-draft:v1:${input.profile.entrance}:${input.profile.courseType}`;
+      draftStorageKey = timetableDraftKey(input.profile);
       restoreDrafts();
       refreshDraftRequirements();
       const savedTerm = readPagePreference("timetable-term");
@@ -563,7 +564,7 @@ if (timetable) {
       const classLabel = { A: "Aクラス", B: "Bクラス", AB: "A・B共通" }[course.className];
       const eligibility = enrollmentEligibility(enrollments, course.subjectId, termSelect.value);
       const attemptLabel = eligibility === "retake" ? "再履修" : course.terms.includes(termSelect.value) ? "" : "上級年次で初履修";
-      credits.textContent = [`${course.credits}単位`, course.id, classLabel, attemptLabel].filter(Boolean).join("・");
+      credits.textContent = [`${course.credits}単位`, course.id, classLabel, course.teacher, attemptLabel].filter(Boolean).join("・");
       button.append(name, credits);
 
       if (registered || button.disabled) {
@@ -634,15 +635,38 @@ const inlineRequirements = window.matchMedia("(max-width: 768px), (pointer: coar
 const requirements = document.getElementById("draft-requirements");
 const draftLayout = document.getElementById("draft-layout");
 const sidebar = document.getElementById("sidebar");
+const sidebarOption = document.getElementById("draft-sidebar-option");
+const fitContent = document.getElementById("draft-fit-content");
+const fitViewport = fitContent.closest("main");
+
+function fitTimetable() {
+  if (!sidebarOption.checked || !fitContent.offsetWidth || !fitContent.offsetHeight) return;
+  const scale = Math.min(1,
+    fitViewport.clientWidth / fitContent.offsetWidth,
+    fitViewport.clientHeight / fitContent.offsetHeight);
+  fitContent.style.setProperty("--draft-fit-scale", String(scale));
+}
 
 function moveRequirements() {
-  if (inlineRequirements.matches) {
+  document.body.classList.toggle("draft-sidebar-enabled", sidebarOption.checked);
+  if (inlineRequirements.matches && !sidebarOption.checked) {
     if (sidebar.classList.contains("active")) document.getElementById("closeButton").click();
     draftLayout.append(requirements);
   } else {
     sidebar.append(requirements);
   }
+  fitTimetable();
 }
 
+const fitObserver = new ResizeObserver(fitTimetable);
+fitObserver.observe(fitViewport);
+fitObserver.observe(fitContent);
 inlineRequirements.addEventListener("change", moveRequirements);
+sidebarOption.addEventListener("change", () => {
+  if (sidebar.classList.contains("active")) {
+    document.getElementById("closeButton").click();
+  }
+  if (sidebarOption.checked) window.scrollTo(0, 0);
+  moveRequirements();
+});
 moveRequirements();

@@ -239,6 +239,14 @@ button.cell.enrolled:not(.selected) {
   gap: 4px;
 }
 
+.draft-sidebar-option {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
 .draft-clear-area {
   margin-top: 20px;
   text-align: right;
@@ -413,8 +421,8 @@ button.cell:focus-visible {
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .draft-page #menuButton,
-  .draft-page #sidebar {
+  .draft-page:not(.draft-sidebar-enabled) #menuButton,
+  .draft-page:not(.draft-sidebar-enabled) #sidebar {
     display: none;
   }
 }
