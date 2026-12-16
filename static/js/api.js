@@ -68,8 +68,9 @@ export const Api = {
   // POST /api/enrollments/{subjectId}/{term}/move：{ to, lectureCode } で学期を移す
   moveEnrollment: (subjectId, term, body) => request("POST", `${path(subjectId, term)}/move`, body),
 
-  // DELETE /api/enrollments/{subjectId}/{term}
-  deleteEnrollment: (subjectId, term) => request("DELETE", path(subjectId, term)),
+  // draftLectureCode を指定すると、その講義の点数未入力の履修予定だけを取り消す。
+  deleteEnrollment: (subjectId, term, { draftLectureCode } = {}) =>
+    request("DELETE", `${path(subjectId, term)}${q({ draftLectureCode })}`),
 
   // 卒業判定（/api/judgment ができるまで画面の中で計算する）
   // planUntil："3前" などを渡すと、履修予定（点数なし）はその学期までの分だけを数える。点数が入った回は全部数える

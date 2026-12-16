@@ -31,6 +31,8 @@ function showChip(p) {
     : "設定を読み込めません";
 }
 
+window.addEventListener("profile-changed", ({ detail }) => showChip(detail));
+
 // 設定をサーバーから読み、ヘッダーの表示も新しくする（読めなければ null）
 async function loadProfile() {
   try {
