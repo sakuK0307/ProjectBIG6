@@ -1,12 +1,13 @@
 // 履修リスト画面の動き（一覧の表示と入力・再履修）。
 // 履修は「科目×学期」の 1 回ずつ読み書きする（docs/作る予定のAPI.md）。
-// 講義（クラス）はこの画面では扱わない。新しく入れる回は lectureCode を null にして送り、
-// 時間割で選んでもらう。点数を変えるときは、時間割で選んだ講義をそのまま送り返す。
+// 新しく入れる回は開講未定。既知の開講情報と時間割の下書きは表示だけ行う。
 // 並び：道具 → はじめに → 一覧の部品 → 描く → 操作 → PDF → 最初に描く
 
 import { Api } from "./api.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
-import { cleanScore, enrollmentEligibility, esc, PASS, TERM_LABEL, TERMS, termIndex } from "./utils.js";
+import {
+  cleanScore, enrollmentEligibility, esc, lectureSlots, PASS, TERM_LABEL, TERMS, termIndex, timetableDraftKey,
+} from "./utils.js";
 
 // ==== このページだけの道具 ====
 
@@ -55,6 +56,7 @@ const attemptStatus = (a) => {
 const list = $("sheetBody");
 const courseSearch = $("courseSearch");
 const state = { subjects: [], enrollments: [] };
+const timetableInfo = Promise.all([Api.getProfile(), Api.getLectures()]).catch(() => null);
 try {
   [state.subjects, state.enrollments] = await Promise.all([Api.getSubjects(), Api.getEnrollments()]);
 } catch (e) {
@@ -63,6 +65,29 @@ try {
 }
 
 const byId = new Map(state.subjects.map((c) => [c.id, c]));
+const lecturesByCode = new Map();
+const draftsBySubject = new Map();
+
+function showTimetableInfo(profile, lectures) {
+  for (const lecture of lectures) lecturesByCode.set(lecture.code, lecture);
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(timetableDraftKey(profile)));
+  } catch {
+    return;
+  }
+
+  // 下書きは履修記録と分け、同じブラウザで選んだ開講情報だけを参照する。
+  for (const term of TERMS) {
+    if (!Array.isArray(saved?.[term])) continue;
+    for (const code of new Set(saved[term])) {
+      const lecture = lecturesByCode.get(code);
+      if (!lecture || !byId.has(lecture.subjectId)) continue;
+      if (!draftsBySubject.has(lecture.subjectId)) draftsBySubject.set(lecture.subjectId, []);
+      draftsBySubject.get(lecture.subjectId).push({ term, lecture });
+    }
+  }
+}
 
 // その科目の回（学期の早い順）
 const attemptsOf = (id) =>
@@ -82,6 +107,24 @@ function tagsHtml(c) {
   }
   if (c.stdTerm) tags.push(`<span class="tag std">標準 ${TERM_LABEL(c.stdTerm)}</span>`);
   return tags.join("");
+}
+
+function lectureDetails(lecture) {
+  const slots = lectureSlots(lecture).map(({ day, period }) => `${day}曜${period}限`).join("・");
+  return [slots, lecture.className && `${lecture.className}クラス`, lecture.teacher].filter(Boolean).join(" ／ ");
+}
+
+function timetableTags(c, attempts) {
+  const saved = attempts.flatMap(({ lectureCode, term }) => {
+    const lecture = lecturesByCode.get(lectureCode);
+    if (lecture?.subjectId !== c.id) return [];
+    const details = lectureDetails(lecture);
+    return details ? [`${TERM_LABEL(term)}：${details}`] : [];
+  });
+  const drafts = (draftsBySubject.get(c.id) ?? [])
+    .filter(({ term }) => !attempts.some((attempt) => attempt.term === term))
+    .map(({ term, lecture }) => [`時間割の下書き ${TERM_LABEL(term)}`, lectureDetails(lecture)].filter(Boolean).join("："));
+  return [...saved, ...drafts].map((label) => `<span class="tag std">${esc(label)}</span>`).join("");
 }
 
 // 学期のプルダウンの中身（どの行も同じ）
@@ -115,7 +158,7 @@ function rowHtml(c) {
   return `<div class="course ${s.status.key}" data-id="${c.id}">
     <div class="course-main">
       <span class="name">${esc(c.name)}</span>
-      <div class="tags">${tagsHtml(c)}</div>
+      <div class="tags">${tagsHtml(c)}${timetableTags(c, mine)}</div>
     </div>
     <div class="course-input">
       ${attempts.map((a, i) => attemptHtml(c, a, i, mine)).join("")}
@@ -357,3 +400,10 @@ setupPdfImport({
 
 // ==== 最初に描く ====
 renderList();
+timetableInfo.then((data) => {
+  if (!data) return;
+  showTimetableInfo(...data);
+  for (const id of new Set([...draftsBySubject.keys(), ...state.enrollments.map(({ subjectId }) => subjectId)])) {
+    updateRow(id);
+  }
+});

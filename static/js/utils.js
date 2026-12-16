@@ -47,6 +47,9 @@ export const cleanScore = (v) =>
 // "3前" → "3年前期"
 export const TERM_LABEL = (t) => `${t[0]}年${t[1]}期`;
 
+export const timetableDraftKey = ({ entrance, courseType }) =>
+  `projectbig6:timetable-draft:v1:${entrance}:${courseType}`;
+
 export function renderGraduationCreditTotal(item, rows) {
   const general = rows[REQS.findIndex(([, key]) => key === "総計")];
   const specialized = rows[REQS.findIndex(([, key]) => key === "専計")];

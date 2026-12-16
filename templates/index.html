@@ -10,6 +10,7 @@
 
 {% block content %}
   <main class="container">
+    <div id="draft-fit-content">
     <div class="page-layout" id="draft-layout">
 
       <section class="draft-section">
@@ -31,6 +32,10 @@
               <button type="button" id="draft-undo" aria-keyshortcuts="Control+Z Meta+Z" title="Ctrl+Z / ⌘Z" disabled>元に戻す</button>
               <button type="button" id="draft-redo" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z" title="Ctrl+Shift+Z / Ctrl+Y / ⌘⇧Z" disabled>やり直す</button>
             </div>
+            <label class="draft-sidebar-option">
+              <input type="checkbox" id="draft-sidebar-option">
+              時間割を一画面に収める
+            </label>
           </div>
           <p id="draft-storage-status" role="status" hidden></p>
           <p id="draft-annual-credits" role="status"></p>
@@ -142,6 +147,7 @@
     </div>
     <div class="draft-clear-area">
       <button type="button" id="draft-clear" disabled>この学期の下書きをクリア</button>
+    </div>
     </div>
   </main>
 

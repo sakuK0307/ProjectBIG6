@@ -197,6 +197,69 @@ main.container {
   }
 }
 
+html:has(.draft-page.draft-sidebar-enabled),
+body.draft-page.draft-sidebar-enabled {
+  overflow: hidden;
+}
+
+body.draft-page.draft-sidebar-enabled main.container {
+  position: fixed;
+  inset: var(--header-h) 0 0;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  transition: none;
+}
+
+body.draft-page.draft-sidebar-enabled.menu-open main.container {
+  right: var(--sidebar-width);
+}
+
+.draft-sidebar-enabled #draft-fit-content {
+  width: max(760px, 100%);
+  padding: 8px 12px;
+  transform: scale(var(--draft-fit-scale, 1));
+  transform-origin: top left;
+}
+
+.draft-sidebar-enabled .timetable {
+  overflow: visible;
+}
+
+.draft-sidebar-enabled #course-picker {
+  z-index: 1003;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .draft-page.draft-sidebar-enabled {
+    --draft-sidebar-height: min(42dvh, calc((100dvh - var(--header-h)) / 2));
+  }
+
+  /* 狭い画面では卒業要件を下側に配置し、上側で時間割を縮小する。 */
+  .draft-page.draft-sidebar-enabled #sidebar {
+    inset: auto 0 0;
+    width: 100%;
+    height: var(--draft-sidebar-height);
+    transform: translateY(100%);
+  }
+
+  .draft-page.draft-sidebar-enabled #sidebar.active {
+    transform: translateY(0);
+  }
+
+  body.draft-page.draft-sidebar-enabled.menu-open main.container {
+    right: 0;
+    bottom: var(--draft-sidebar-height);
+  }
+
+  .draft-page.draft-sidebar-enabled.menu-open #course-picker {
+    bottom: var(--draft-sidebar-height);
+    max-height: calc(100dvh - var(--header-h) - var(--draft-sidebar-height));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .draft-page main.container,
   .draft-page #sidebar {
