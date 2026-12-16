@@ -1,13 +1,13 @@
 // ☰ メニューの中の卒業要件カード（templates/base.html のカード）を描く。
 // トップページのカード（static/src/graduation-requirements.js）をもとにして、同じ見た目・同じ数え方にした。
-// 違いはデータの取り方だけ：
-//   Api.getJudgment({ planUntil }) … 点数が入った科目と、設定の学期までの履修予定で数えたプログラムごとの 9 項目
-//   Api.getSubjects() … 項目ごとの「対象科目」（科目の categories）
-//   Api.getProfile()  … コースと、予定を含める範囲（planUntil）
-// 履修が変わったら（list.js が "enrollments-changed" を送る）、判定だけ読み直して描き直す。
+// 違いは数える履修記録だけ：保存した記録（点数が入った回と履修予定）を全部数える。
+//   getJudgmentInput() … 科目・履修記録・設定・判定の決まりをまとめて読む
+//   judgmentJson()     … それを judge.js でプログラムごとの 9 項目に計算する
+// 履修が変わったら（list.js が "enrollments-changed" を送る）、履修記録だけ読み直して描き直す。
 
-import { Api } from "./api.js";
-import { COURSE_TYPES, REQS, TERM_LABEL, renderGraduationCreditTotal, readPagePreference, writePagePreference } from "./utils.js";
+import { Api, getJudgmentInput } from "./api.js";
+import { judgmentJson } from "./judge.js";
+import { COURSE_TYPES, REQS, renderGraduationCreditTotal, readPagePreference, writePagePreference } from "./utils.js";
 
 const card = document.querySelector(".sidebar-requirements");
 const programSelect = document.getElementById("requirements-program");
@@ -23,8 +23,9 @@ const programKeys = new Set(["◎", "※", "○"]);
 async function load() {
   if (!card || !programSelect) return; // カードを出さないページ
   try {
-    const [subjects, profile] = await Promise.all([Api.getSubjects(), Api.getProfile()]);
-    const judgment = await Api.getJudgment({ planUntil: profile.planUntil });
+    const input = await getJudgmentInput();
+    const { subjects, profile } = input;
+    const judgment = judgmentJson(input);
     let programs = judgment.programs;
     for (const p of programs) programSelect.add(new Option(`${p.id} — ${p.name}`, p.id));
     const selectedProgram = readPagePreference("graduation-program");
@@ -84,7 +85,7 @@ async function load() {
       });
     }
 
-    note.textContent = `${TERM_LABEL(profile.planUntil)}までの履修予定を含めています（設定で変えられます）。`;
+    note.textContent = "保存した履修予定をすべて含めています。";
     render();
     programSelect.disabled = false;
     programSelect.addEventListener("change", () => {
@@ -92,12 +93,13 @@ async function load() {
       render();
     });
 
-    // 履修が変わったら判定を読み直す。続けて何度も来たら、最後の 1 回の結果だけを描く
+    // 履修が変わったら、履修記録だけ読み直して判定し直す（科目・設定・判定の決まりは最初に読んだものを使う）。
+    // 続けて何度も来たら、最後の 1 回の結果だけを描く
     let latest = 0;
     window.addEventListener("enrollments-changed", async () => {
       const mine = ++latest;
       try {
-        const next = await Api.getJudgment({ planUntil: profile.planUntil });
+        const next = judgmentJson({ ...input, enrollments: await Api.getEnrollments() });
         if (mine !== latest) return;
         programs = next.programs;
         render();

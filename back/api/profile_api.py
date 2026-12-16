@@ -5,7 +5,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from back.db import db
 from back.enums import CourseType
-from back.models.catalog import COURSE_TYPES, TERMS, Profile
+from back.models.catalog import COURSE_TYPES, Profile
 
 
 PROFILE_ID = 1
@@ -42,7 +42,6 @@ def get_profile():
         entrance=profile.entrance,
         courseType=profile.course_type,
         className=profile.class_name,
-        planUntil=profile.plan_until,
     )
     response.cache_control.no_store = True
     return response
@@ -61,16 +60,14 @@ def put_profile():
         return jsonify(error="courseType は advanced または general を指定してください"), 400
     if "className" not in body or body["className"] not in ("A", "B", None):
         return jsonify(error="className は A、B、null のいずれかを指定してください"), 400
-    if body.get("planUntil") not in TERMS:
-        return jsonify(error="planUntil は 1前〜4後 の学期を指定してください"), 400
 
     values = {
         "entrance": entrance,
         "course_type": body["courseType"],
         "class_name": body["className"],
-        "plan_until": body["planUntil"],
     }
-    statement = insert(Profile).values(id=PROFILE_ID, **values)
+    # plan_until 列は画面で使わないが NOT NULL なので、初めて作るときだけ初期値を入れる
+    statement = insert(Profile).values(id=PROFILE_ID, plan_until="3前", **values)
     statement = statement.on_conflict_do_update(index_elements=[Profile.id], set_=values)
     db.session.execute(statement)
     db.session.commit()
@@ -78,5 +75,4 @@ def put_profile():
         entrance=entrance,
         courseType=body["courseType"],
         className=body["className"],
-        planUntil=body["planUntil"],
     )

@@ -1,17 +1,35 @@
 // 名城大学の試験成績一覧表と履修登録科目確認通知書を読み取る。
-// PDF はブラウザの中だけで読み、どこにも送らない。pdf.js は初めて使うときに CDN から読み込む。
+// PDF はブラウザの中だけで読み、どこにも送らない。pdf.js は初めて使うときに static/vendor/pdfjs/ から読み込む
+// （pdfjs-dist 3.11.174 のファイルをそのまま置いたもの。ネットにつながっていなくても動く）。
 // 入学年度は呼ぶ側（pdf-import-ui.js）から受け取る。科目は GET /api/subjects の科目（今のコースの科目だけ）。
 
 import { lectureSlots } from "./utils.js";
 
 // ==== PDF を読み取る（画面には触らない） ====
-const PDFJS_BASE = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/";
-const PDFJS_URL = PDFJS_BASE + "build/pdf.min.js";
-const WORKER_URL = PDFJS_BASE + "build/pdf.worker.min.js";
+const PDFJS_BASE = "/static/vendor/pdfjs/";
+const PDFJS_URL = PDFJS_BASE + "pdf.min.js";
+const WORKER_URL = PDFJS_BASE + "pdf.worker.min.js";
 const CMAP_URL = PDFJS_BASE + "cmaps/";
 const FONT_URL = PDFJS_BASE + "standard_fonts/";
 const PERIOD = "(前期|後期|通年)";
+// 成績一覧表の開講期。「後期集中」のように後ろに「集中」が付くこともある
+const PERIOD_WITH_INTENSIVE = "((?:前期|後期|通年)(?:集中)?)";
 const KIND = "(必修|選必|選択|自由)";
+
+// 読み取りに使う正規表現
+// 試験成績一覧表の 1 科目：「単位 年度 区分 開講期 成績」（g 付きなので使うたびに作る）
+const gradeRowPattern = () => new RegExp(`(\\d+\\.\\d) (20\\d\\d) ${KIND} ${PERIOD_WITH_INTENSIVE} (\\S+)`, "g");
+// 不合格授業科目の欄の 1 科目の終わり：「開講期 区分 点数」
+const failedEndingPattern = () => new RegExp(` ${PERIOD_WITH_INTENSIVE} ${KIND} (\\d{1,2})(?= |$)`, "g");
+// 履修登録確認通知書の 1 行：「[曜日 時限 限] 講義番号 開講期 区分 単位 科目名…」
+// 集中講義は曜日・時限の欄が「集中」や「その他」（PDF では「他 その」と割れることがある）になる
+const REGISTRATION_ROW = new RegExp(
+  `^(?:([月火水木金土日])\\s*([1-7])\\s*限\\s*|(?:集中|その\\s*他|他\\s*その)\\s*)?(\\d{6})\\s*(前期(?:集中)?|後期(?:集中)?|通年)\\s*${KIND}\\s*\\d+(?:\\.\\d+)?(?:\\s|$)(.*)`,
+);
+// 2 コマ続きの授業の 2 コマ目の行：「曜日 時限 限 開講期 区分」
+const REGISTRATION_CONTINUATION = new RegExp(
+  `^([月火水木金土日])\\s*([1-7])\\s*限\\s*(前期|後期|通年)\\s*${KIND}(?=\\s|$)`,
+);
 
 let loading = null;
 
@@ -123,7 +141,7 @@ function scoreOf(token) {
 
 // 試験成績一覧表の行を読む
 function parseGrades(text, find, entrance) {
-  const re = new RegExp(`(\\d+\\.\\d) (20\\d\\d) ${KIND} ${PERIOD} (\\S+)`, "g");
+  const re = gradeRowPattern();
   const rows = [];
   let m;
   while ((m = re.exec(text))) {
@@ -162,7 +180,7 @@ function parseFailedGrades(rawText, find, grade) {
   const section = lines.findIndex((line) => line.replace(/ /g, "").includes("不合格授業科目"));
   if (section < 0) return [];
 
-  const ending = new RegExp(` ${PERIOD} ${KIND} (\\d{1,2})(?= |$)`, "g");
+  const ending = failedEndingPattern();
   const rows = [];
   for (const line of lines.slice(section + 1)) {
     let start = 0;
@@ -204,12 +222,8 @@ function parseRegistration(rawText, courses, year, grade, { lectures, timetableY
     if (!names.has(name)) names.set(name, []);
     names.get(name).push(course);
   }
-  const pattern = new RegExp(
-    `^(?:([月火水木金土日])\\s*([1-7])\\s*限\\s*|集中\\s*)?(\\d{6})\\s*(前期(?:集中)?|後期(?:集中)?|通年)\\s*${KIND}\\s*\\d+(?:\\.\\d+)?(?:\\s|$)(.*)`,
-  );
-  const continuation = new RegExp(
-    `^([月火水木金土日])\\s*([1-7])\\s*限\\s*(前期|後期|通年)\\s*${KIND}(?=\\s|$)`,
-  );
+  const pattern = REGISTRATION_ROW;
+  const continuation = REGISTRATION_CONTINUATION;
   const seen = new Map();
   const rows = [];
   let lastRow;
@@ -341,3 +355,4 @@ async function parseText(rawText, courses, entrance, loadRegistrationCatalog) {
 export async function readPdf(file, courses, entrance, loadRegistrationCatalog) {
   return parseText(await extractText(file), courses, entrance, loadRegistrationCatalog);
 }
+

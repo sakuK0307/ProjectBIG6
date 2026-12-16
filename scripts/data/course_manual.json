@@ -1,0 +1,51 @@
+{
+  "_説明": [
+    "build_course.py が読む、手で書くデータ。Excel や時間割表 PDF から分からないことと、Excel の誤りの直しを書く。",
+    "addCourses   … Excel に無い科目（学生便覧にある自由科目）。id は保存済みの履修計画とつながるので、一度決めたら変えない。",
+    "                term は標準の学期。入学年度で違うときは termsByYear に {\"入学年度\": [学期]} で書く。",
+    "addLectures  … 時間割表 PDF から読み取れない講義（結合セルなど）。シラバスで講義コードと科目名を確かめて書く。",
+    "advancedOnly … 先進コースだけの科目のうち、Excel から分からないものの ID（総合用の非表示の行が無い科目）。",
+    "judgments    … 進級・研究ゼミナール・卒業研究の条件（便覧の本文から）。upto はいつまでの成績で数えるか。",
+    "fixes        … Excel の誤りを科目 ID ごとに上書きして直す。_理由 に、便覧のどこで確かめたかを書く。"
+  ],
+  "addCourses": [
+    {"id":"x_math1","name":"数学基礎演習Ⅰ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1前"},
+    {"id":"x_math2","name":"数学基礎演習Ⅱ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1後"},
+    {"id":"x_phys1","name":"物理学基礎演習Ⅰ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1前"},
+    {"id":"x_phys2","name":"物理学基礎演習Ⅱ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1後"},
+    {"id":"x_chem1","name":"化学基礎演習Ⅰ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1前"},
+    {"id":"x_chem2","name":"化学基礎演習Ⅱ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1後"},
+    {"id":"x_eng1","name":"英語基礎演習Ⅰ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1前"},
+    {"id":"x_eng2","name":"英語基礎演習Ⅱ","dept":"専門教育部門","group":"理工学基礎科目","kind":"自由","credits":1,"term":"1後"},
+    {"id":"x_mobileA","name":"モバイルアプリ開発A","dept":"専門教育部門","group":"情報工学専門科目","kind":"自由","credits":1,"term":"2後","note":"夏期集中"},
+    {"id":"x_mobileB","name":"モバイルアプリ開発B","dept":"専門教育部門","group":"情報工学専門科目","kind":"自由","credits":1,"term":"2前","termsByYear":{"2023":["2後"]},"note":"夏期集中"}
+  ],
+  "addLectures": [
+    {"code":"641131","semester":"前期","name":"体育科学Ⅰ"},
+    {"code":"641531","semester":"後期","name":"体育科学Ⅱ"},
+    {"code":"642131","semester":"前期","name":"体育科学Ⅲ"},
+    {"code":"642531","semester":"後期","name":"体育科学Ⅳ"},
+    {"code":"643543","semester":"後期","name":"日本国憲法"},
+    {"code":"643544","semester":"後期","name":"日本国憲法"},
+    {"code":"641616","semester":"後期","name":"生物学"},
+    {"code":"642202","semester":"前期","name":"生物学実験"},
+    {"code":"643810","semester":"後期","name":"インターンシップ"},
+    {"code":"641813","semester":"後期","name":"グローバルゼミナール"},
+    {"code":"642420","semester":"前期","name":"A：研究開発リテラシー"},
+    {"code":"642421","semester":"前期","name":"B：研究開発リテラシー"},
+    {"code":"642819","semester":"後期","name":"A：アプリケーション開発"},
+    {"code":"642820","semester":"後期","name":"B：アプリケーション開発"},
+    {"code":"643417","semester":"前期","name":"A：先進プロジェクト実験Ⅰ"},
+    {"code":"643418","semester":"前期","name":"B：先進プロジェクト実験Ⅰ"},
+    {"code":"644801","semester":"通年","name":"卒業研究"}
+  ],
+  "advancedOnly": ["r140","r141"],
+  "judgments": {
+    "advance": {"upto":"2後","infoBasic":3,"units":62},
+    "seminar": {"upto":"3前","units":85},
+    "thesis": {"upto":"3後","maxRemaining":10}
+  },
+  "fixes": {
+    "r99": {"_理由":"データベース：便覧（2025 年度入学 教育課程一覧表）では NS は空欄。Excel は ○ になっている","prog":{"NS":""}}
+  }
+}

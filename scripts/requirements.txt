@@ -1,0 +1,3 @@
+# scripts/build_course.py を動かすのに必要なもの（pip install -r scripts/requirements.txt）
+openpyxl    # 卒業判定 Excel を読む
+pdfplumber  # 授業時間割表の PDF を読む

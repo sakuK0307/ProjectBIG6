@@ -170,9 +170,10 @@ body.menu-open main.container {
   width: auto;
 }
 
-/* 広い画面だけ、右をサイドバーの分だけ空ける（左端は base.js が開く直前の位置に保つ）。
-   狭い画面（スマホ）は中身の上にサイドバーを重ねる */
-@media (min-width: 900px) {
+/* スマホより広い画面では、右をサイドバーの分だけ空ける（左端は base.js が開く直前の位置に保つ）。
+   ウィンドウを最大化していないときも、中身がサイドバーの下に隠れないようにする。
+   スマホ（768px 以下）は中身の上にサイドバーを重ねる。境目は履修下書きの画面（下の width > 768px）と同じ */
+@media (width > 768px) {
   body.menu-open main.container {
     margin-right: var(--sidebar-width);
   }
@@ -326,4 +327,24 @@ main.container {
   color: #fff;
 }
 
+/* 設定の窓の「履修記録をすべて削除」（消すと戻せないので、ほかの項目と線で分けて赤くする） */
+.settings-danger {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
 
+.settings-danger button {
+  padding: 6px 16px;
+  border: 1px solid #b91c1c;
+  border-radius: 6px;
+  background: #fff;
+  color: #b91c1c;
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-danger button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

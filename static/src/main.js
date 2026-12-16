@@ -260,7 +260,7 @@ if (timetable) {
       for (const subjectId of changedSubjects) {
         const lectureCode = after.get(subjectId) ?? null;
         const current = enrollmentFor(term, subjectId);
-        const removePlan = removePlans || historySource === "undo" || removeSubjectIds.includes(subjectId);
+        const removePlan = removePlans || removeSubjectIds.includes(subjectId);
         if (removePlan && lectureCode == null && current && current.score == null) {
           await Api.deleteEnrollment(subjectId, term, { draftLectureCode: current.lectureCode ?? "" });
           enrollments = enrollments.filter((entry) => entry !== current);
@@ -421,7 +421,7 @@ if (timetable) {
     if (selectedCell) closePicker(false);
     status.textContent = "履修設定を保存中…";
     try {
-      const current = await Api.getProfile();
+      const current = await Api.getProfile({ fresh: true }); // ほかのタブで変えた設定も反映する
       const saved = await Api.putProfile({ ...current, className });
       if (saved.entrance !== profile.entrance || saved.courseType !== profile.courseType) {
         location.reload();
