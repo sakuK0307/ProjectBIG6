@@ -88,22 +88,32 @@ class CatalogLectureTime(db.Model):
     period_to = db.Column(db.Integer, nullable=False)
 
 
+class User(db.Model):
+    __tablename__ = "users"
+    __table_args__ = (db.UniqueConstraint("provider", "provider_subject"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider = db.Column(db.String(20), nullable=False)
+    provider_subject = db.Column(db.String(255), nullable=False)
+    display_name = db.Column(db.String(255))
+
+
 class Profile(db.Model):
     __tablename__ = "profile"
     __table_args__ = (
-        db.CheckConstraint("id = 1"),
         db.CheckConstraint(f"course_type IN {COURSE_TYPES}"),
         db.CheckConstraint("class_name IN ('A', 'B')"),
         db.CheckConstraint("english_group BETWEEN 1 AND 4"),
         db.CheckConstraint(f"plan_until IN {TERMS}"),
     )
 
-    id = db.Column(db.Integer, primary_key=True, default=1)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), primary_key=True)
     entrance = db.Column(db.Integer, nullable=False)
     course_type = db.Column(db.String(8), nullable=False)
     class_name = db.Column(db.String(1))
     english_group = db.Column(db.Integer)
     plan_until = db.Column(db.String(2), nullable=False)
+    selected_programs = db.Column(db.JSON(none_as_null=True))
 
 
 class Enrollment(db.Model):
@@ -114,6 +124,7 @@ class Enrollment(db.Model):
         db.CheckConstraint("score IS NULL OR (typeof(score) = 'integer' AND score BETWEEN 0 AND 100)"),
     )
 
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), primary_key=True)
     subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), primary_key=True)
     term = db.Column(db.String(2), primary_key=True)
     score = db.Column(db.Integer)
@@ -124,10 +135,11 @@ class EnrollmentNotice(db.Model):
     """履修登録確認通知書に記載された、個別の履修記録の時間割。"""
     __tablename__ = "enrollment_notices"
     __table_args__ = (
-        db.ForeignKeyConstraint(["subject_id", "term"], ["enrollments.subject_id", "enrollments.term"],
+        db.ForeignKeyConstraint(["user_id", "subject_id", "term"], ["enrollments.user_id", "enrollments.subject_id", "enrollments.term"],
                                 ondelete="CASCADE", onupdate="CASCADE"),
     )
 
+    user_id = db.Column(db.Integer, primary_key=True)
     subject_id = db.Column(db.Integer, primary_key=True)
     term = db.Column(db.String(2), primary_key=True)
     schedule = db.Column(db.JSON(none_as_null=True), nullable=False)

@@ -2,7 +2,7 @@ import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
 import {
-  COURSE_TYPES, ENGLISH_GROUP_LABELS, PASS, TERMS, TERM_LABEL, enrollmentEligibility, inferPlannedLecture, lectureKey, lectureMatchesProfile, lectureSlots,
+  ENGLISH_GROUP_LABELS, PASS, TERMS, TERM_LABEL, enrollmentEligibility, inferPlannedLecture, lectureKey, lectureMatchesProfile, lectureSlots,
   readPagePreference, syllabusUrl, timetableDraftKey, writePagePreference,
 } from "../js/utils.js";
 import { loadRequirements, updateSavedRequirements } from "./graduation-requirements.js";
@@ -26,7 +26,6 @@ if (timetable) {
   const bottomPanel = window.matchMedia("(max-width: 768px), (pointer: coarse)");
   const termSelect = document.getElementById("draft-term");
   const classSelect = document.getElementById("draft-class");
-  const profileStatus = document.getElementById("draft-plan-profile");
   const clearDraft = document.getElementById("draft-clear");
   const undoDraft = document.getElementById("draft-undo");
   const redoDraft = document.getElementById("draft-redo");
@@ -407,9 +406,16 @@ if (timetable) {
       const description = [...names, action].join("、");
       cell.setAttribute("aria-label", `${label} ${description}`);
     }
-    status.textContent = candidatesBySlot.size || savedBySlot.size || draftBySlot.size
-      ? (Number.isFinite(catalogYear) && catalogYear !== academicYear(term) ? `${academicYear(term)}年度の時間割がないため、${catalogYear}年度の講義を候補に表示しています。` : "")
-      : "この学期の時間割に表示できる講義はありません。";
+    const year = academicYear(term);
+    const hasNotice = enrollments.some((entry) => entry.term === term && entry.noticeSchedule?.year === year);
+    if (Number.isFinite(catalogYear) && catalogYear !== year && candidatesBySlot.size) {
+      status.textContent = hasNotice
+        ? `${year}年度の通知書の時間割を表示しています。追加候補には${catalogYear}年度の講義を使用しています。`
+        : `${year}年度の講義候補データが未登録のため、${catalogYear}年度の講義を候補に表示しています。`;
+    } else {
+      status.textContent = candidatesBySlot.size || savedBySlot.size || draftBySlot.size
+        ? "" : "この学期の時間割に表示できる講義はありません。";
+    }
     renderAnnualCredits(Number(term[0]));
   }
 
@@ -423,7 +429,6 @@ if (timetable) {
     try {
       const [lectures, input] = await Promise.all([Api.getLectures({ year: "all" }), judgmentInput]);
       profile = input.profile;
-      profileStatus.textContent = `${profile.entrance}年度入学・${COURSE_TYPES[profile.courseType]}`;
       enrollments = input.enrollments;
       creditsBySubject = new Map(input.subjects.map(({ id, credits }) => [id, credits]));
       subjectsById = new Map(input.subjects.map((subject) => [subject.id, subject]));
@@ -458,8 +463,9 @@ if (timetable) {
       renderTerm();
       setFiltersDisabled(false);
     } catch {
-      if (!profile) profileStatus.textContent = "履修設定を取得できませんでした。";
-      status.textContent = "講義候補を取得できませんでした。ページを再読み込みしてください。";
+      status.textContent = profile
+        ? "講義候補を取得できませんでした。ページを再読み込みしてください。"
+        : "履修設定または講義候補を取得できませんでした。ページを再読み込みしてください。";
       annualCredits.textContent = "";
     }
   }

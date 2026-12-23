@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>城ルート（JORoute） | ログイン</title>
+  <style>
+    body { margin: 0; background: #f2f5f9; color: #203650; font-family: system-ui, sans-serif; min-height: 100vh; display: grid; place-items: center; }
+    main { background: white; padding: 28px; border: 1px solid #ced9e5; border-radius: 4px; width: min(340px, calc(100% - 80px)); }
+    h1 { margin-top: 0; }
+    a, button { display: block; box-sizing: border-box; width: 100%; margin-top: 8px; padding: 12px; border-radius: 4px; border: 1px solid #ced9e5; background: white; color: #203650; text-align: center; text-decoration: none; font: inherit; font-weight: 600; cursor: pointer; }
+    a:hover, button:hover { background: #eaf1fa; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 aria-label="城ルート（JORoute）">城√</h1>
+    {% if conflict %}
+    <p>ログイン先にも履修記録または設定があります。ゲストの記録はこの端末に保持され、ログアウトすると再び利用できます。</p>
+    <form method="post" action="{{ url_for('continue_login') }}">
+      <input type="hidden" name="csrf" value="{{ session.get('csrf', '') }}">
+      <button name="choice" value="account">Googleアカウントで続ける</button>
+      <button name="choice" value="guest">ゲストに戻る</button>
+    </form>
+    {% else %}
+    <p role="alert">{{ error }}</p>
+    {% if error_code %}<p>エラーコード <code>{{ error_code }}</code></p>{% endif %}
+    <a href="{{ url_for('home') }}">履修画面に戻る</a>
+    {% endif %}
+  </main>
+</body>
+</html>

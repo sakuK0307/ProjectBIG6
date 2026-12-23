@@ -70,9 +70,11 @@
 }
 .check-tab:hover { border-color: #afc4df; }
 .check-tab.is-selected { border-color: #3b82f6; background: #edf4ff; }
-.check-tab:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.check-tab:focus-within { outline: 2px solid #3b82f6; outline-offset: 2px; }
 .check-tab-name { font-size: 12px; color: #64748b; }
-.check-tab-name b { display: block; font-size: 17px; color: #263248; }
+.check-tab-name b { display: inline-block; margin-right: 4px; font-size: 17px; color: #263248; }
+.check-tab-name input { margin: 0 4px 0 0; accent-color: #3b82f6; }
+.check-details { display: grid; gap: 4px; }
 .check-tab .status-badge { justify-self: start; }
 .check-tab progress { margin-top: 2px; }
 .check-tab small { color: #64748b; font-size: 12px; }

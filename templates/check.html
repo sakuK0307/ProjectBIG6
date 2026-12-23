@@ -10,12 +10,8 @@
 {% endblock %}
 
 {% block content %}
-  <main class="container check-page">
-    <header class="page-head">
-      <h1>卒業判定</h1>
-      <p>修得済みの科目と履修予定の科目をもとに、進級・卒業の要件を確認できます。</p>
-      <small id="pdfImportStatus" role="status"></small>
-    </header>
+  <main class="container check-page" aria-label="卒業判定">
+    <p id="pdfImportStatus" role="status" hidden></p>
 
     <!-- 大事な数字 3 つ -->
     <div class="check-stats" id="checkSummary" role="status">読み込み中…</div>
@@ -27,9 +23,10 @@
 
     <section class="check-section" aria-labelledby="programHead">
       <h2 id="programHead">プログラムごとの修了要件</h2>
-      <p class="check-lead">卒業には、いずれか1つのプログラムの修了が必要です。プログラムを選ぶと要件の内訳を確認できます。</p>
+      <p class="check-lead">卒業には、いずれか1つのプログラムの修了が必要です。確認したいプログラムを複数選択できます。</p>
       <div class="check-tabs" id="programTabs"></div>
-      <div class="requirements-card check-detail" id="programDetail" aria-live="polite"></div>
+      <p class="settings-error" id="programSelectionMessage" role="alert" hidden></p>
+      <div class="check-details" id="programDetail" aria-live="polite"></div>
     </section>
     <section class="check-section" aria-labelledby="gradeHead">
       <h2 id="gradeHead">成績</h2>

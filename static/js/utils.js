@@ -47,8 +47,30 @@ export const cleanScore = (v) =>
 // "3前" → "3年前期"
 export const TERM_LABEL = (t) => `${t[0]}年${t[1]}期`;
 
+// ブラウザに残す下書き・表示設定もアカウントごとに分離する。
+const userId = () => globalThis.document?.body?.dataset.userId || "1";
+
+// ログイン時に移行されたゲストのブラウザ設定も引き継ぐ。
+const transferredGuestId = globalThis.document?.body?.dataset.transferredGuestId;
+if (transferredGuestId) {
+  try {
+    for (const prefix of ["projectbig6:timetable-draft:v2:", "projectbig6:page-preference:v2:"]) {
+      const oldPrefix = `${prefix}${transferredGuestId}:`;
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(oldPrefix)) continue;
+        const newKey = `${prefix}${userId()}:${key.slice(oldPrefix.length)}`;
+        if (localStorage.getItem(newKey) === null) localStorage.setItem(newKey, localStorage.getItem(key));
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ブラウザ保存が使えなくても、サーバーの履修記録は利用できる。
+  }
+}
+export const timetableDraftPrefix = () => userId() === "1" ? "projectbig6:timetable-draft:v1:" : `projectbig6:timetable-draft:v2:${userId()}:`;
 export const timetableDraftKey = ({ entrance, courseType }) =>
-  `projectbig6:timetable-draft:v1:${entrance}:${courseType}`;
+  `${timetableDraftPrefix()}${entrance}:${courseType}`;
+const preferenceKey = (name) => userId() === "1" ? `projectbig6:page-preference:${name}` : `projectbig6:page-preference:v2:${userId()}:${name}`;
 
 export function renderGraduationCreditTotal(item, rows) {
   const general = rows[REQS.findIndex(([, key]) => key === "総計")];
@@ -65,7 +87,7 @@ export function renderGraduationCreditTotal(item, rows) {
 
 export function readPagePreference(name) {
   try {
-    return localStorage.getItem(`projectbig6:page-preference:${name}`);
+    return localStorage.getItem(preferenceKey(name));
   } catch {
     return null;
   }
@@ -73,7 +95,7 @@ export function readPagePreference(name) {
 
 export function writePagePreference(name, value) {
   try {
-    localStorage.setItem(`projectbig6:page-preference:${name}`, value);
+    localStorage.setItem(preferenceKey(name), value);
   } catch {
     // 保存が使えないブラウザでも、画面内の切り替えは続ける。
   }

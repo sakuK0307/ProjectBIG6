@@ -4,12 +4,15 @@
 import { getJudgmentInput } from "./api.js";
 import { gradesJson, judgmentJson } from "./judge.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
-import { esc, TERM_LABEL, readPagePreference, writePagePreference } from "./utils.js";
+import { esc, TERM_LABEL } from "./utils.js";
+import { getSelectedPrograms, isSavingPrograms, changeSelectedProgram } from "./program-selection.js";
 
 const $ = (id) => document.getElementById(id);
 
 let judgment;
 let trend;
+let profile;
+let pendingProgramFocus;
 
 // ==== 部品（HTML を作るだけ） ====
 
@@ -53,15 +56,15 @@ const GROUPS = [
   ["プログラム指定", [5, 6, 7]],
 ];
 
-// プログラムを選ぶボタン（項目がいくつそろったかの棒付き）
+// プログラムを選ぶチェック欄（項目がいくつそろったかの棒付き）
 function programTab({ id: p, name, items: rows, done }, selected) {
   const met = rows.filter((r) => r.got >= r.need).length;
-  return `<button type="button" class="check-tab ${selected ? "is-selected" : ""}" data-prog="${p}" aria-pressed="${selected}">
-      <span class="check-tab-name"><b>${esc(p)}</b>${esc(name)}</span>
+  return `<label class="check-tab ${selected ? "is-selected" : ""}">
+      <span class="check-tab-name"><input type="checkbox" data-prog="${esc(p)}" aria-label="${esc(p)} ${esc(name)}" ${selected ? "checked" : ""} ${isSavingPrograms() ? "disabled" : ""}><b>${esc(p)}</b>${esc(name)}</span>
       ${badge(done, done ? "修了" : "未修了")}
       <progress value="${met}" max="${rows.length}" aria-label="${esc(p)} の修了要件 ${met} / ${rows.length} 項目"></progress>
       <small>修了要件 ${met} / ${rows.length} 項目</small>
-    </button>`;
+    </label>`;
 }
 
 // 選んだプログラムの 9 項目
@@ -90,24 +93,33 @@ function renderSummary() {
   $("judgeCards").innerHTML = judgment.judgments.map(judgmentHtml).join("");
 }
 
-// 前回の選択がなければ、そろった修了要件がいちばん多いプログラムを開く。
-let selected = readPagePreference("graduation-program");
-// プログラムを選ぶボタン 4 つと、選んだプログラムの 9 項目を描く
+// チェックしたプログラムそれぞれの修了要件を表示する。
 function renderPrograms() {
+  if (!judgment) return;
   const programs = judgment.programs;
-  if (!programs.some((program) => program.id === selected)) {
-    // そろった修了要件の数
-    const met = (x) => x.items.filter((r) => r.got >= r.need).length;
-    selected = programs.reduce((a, b) => (met(b) > met(a) ? b : a)).id;
+  const selected = getSelectedPrograms(profile);
+  const focused = pendingProgramFocus ?? document.activeElement?.dataset.prog;
+  $("programTabs").innerHTML = programs.map((x) => programTab(x, selected.includes(x.id))).join("");
+  if (focused && !isSavingPrograms()) {
+    $("programTabs").querySelector(`input[data-prog="${focused}"]`)?.focus({ preventScroll: true });
+    pendingProgramFocus = undefined;
   }
-  $("programTabs").innerHTML = programs.map((x) => programTab(x, x.id === selected)).join("");
-  $("programDetail").innerHTML = programDetail(programs.find((x) => x.id === selected));
+  const visible = programs.filter((x) => selected.includes(x.id));
+  $("programDetail").innerHTML = visible.length
+    ? visible.map((x) => `<article class="requirements-card check-detail">${programDetail(x)}</article>`).join("")
+    : '<p class="check-lead">確認するプログラムを選択してください。</p>';
 }
-$("programTabs").addEventListener("click", (e) => {
-  const tab = e.target.closest("[data-prog]");
-  if (!tab) return;
-  selected = tab.dataset.prog;
-  writePagePreference("graduation-program", selected);
+$("programTabs").addEventListener("change", (e) => {
+  const checkbox = e.target.closest("input[data-prog]");
+  if (checkbox) {
+    pendingProgramFocus = checkbox.dataset.prog;
+    changeSelectedProgram(profile, checkbox.dataset.prog, checkbox.checked);
+  }
+});
+window.addEventListener("programs-changed", (event) => {
+  const message = $("programSelectionMessage");
+  message.textContent = event.detail?.error ?? "";
+  message.hidden = !message.textContent;
   renderPrograms();
 });
 
@@ -245,6 +257,7 @@ function renderGrades() {
 async function refresh() {
   // 判定は、保存した履修記録（点数が入った回と履修予定）を全部数える（メニューのカードと同じ）
   const input = await getJudgmentInput();
+  profile = input.profile;
   judgment = judgmentJson(input);
   trend = gradesJson(input);
   renderSummary();
@@ -254,7 +267,11 @@ async function refresh() {
 
 setupPdfImport({
   refresh,
-  notify(message) { $("pdfImportStatus").textContent = message; },
+  notify(message) {
+    const status = $("pdfImportStatus");
+    status.textContent = message;
+    status.hidden = !message;
+  },
 });
 try {
   await refresh();

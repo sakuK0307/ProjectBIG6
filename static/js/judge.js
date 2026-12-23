@@ -79,6 +79,7 @@ export function judgmentJson({ subjects, enrollments, profile, rules }) {
       id: x.p,
       name: x.name,
       done: x.done,
+      remainingCourses: x.done ? 0 : x.needed,
       items: x.rows.map((r) => ({ label: r.label, got: r.got, need: r.need })),
     })),
   };

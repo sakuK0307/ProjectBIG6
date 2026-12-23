@@ -362,6 +362,12 @@ body.draft-page.draft-sidebar-enabled.menu-open main.container {
   font-size: 14px;
 }
 
+.settings-account {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
 .settings-error {
   margin: 8px 0;
   color: #b91c1c;
@@ -382,6 +388,11 @@ body.draft-page.draft-sidebar-enabled.menu-open main.container {
   background: #fff;
   font: inherit;
   cursor: pointer;
+}
+
+.settings-actions button:disabled {
+  opacity: .6;
+  cursor: default;
 }
 
 .settings-actions .primary {

@@ -1,3 +1,4 @@
+import { timetableDraftPrefix } from "./utils.js";
 // ヘッダーの設定（docs/作る予定のAPI.md の GET・PUT /api/profile）。
 // - ヘッダーに「2025年度・先進」のように今の設定を出す
 // - 設定を開いて、入学年度・コース・クラスを変える。保存したらページを読み直して、
@@ -100,7 +101,7 @@ form?.addEventListener("submit", async (event) => {
 async function deleteAllRecords() {
   await Api.deleteAllEnrollments();
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith("projectbig6:timetable-draft:")) localStorage.removeItem(key);
+    if (key.startsWith(timetableDraftPrefix())) localStorage.removeItem(key);
   }
 }
 

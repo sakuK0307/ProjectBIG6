@@ -8,7 +8,11 @@ export async function request(method, url, body) {
   const res = await fetch(url, {
     method,
     cache: "no-store",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      "X-User-ID": document.body.dataset.userId || "1",
+      "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || "",
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
@@ -73,6 +77,13 @@ export const Api = {
   },
   putProfile: async (profile) => {
     const saved = await request("PUT", "/api/profile", profile);
+    getProfile.set(saved);
+    return saved;
+  },
+
+  // プログラムだけ保存し、ほかの履修設定は保持する。
+  putPrograms: async (selectedPrograms) => {
+    const saved = await request("PUT", "/api/profile/programs", { selectedPrograms });
     getProfile.set(saved);
     return saved;
   },

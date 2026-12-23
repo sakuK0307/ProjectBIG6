@@ -561,29 +561,50 @@ button.cell:focus-visible {
   background: #d58a30;
 }
 
-/* ===== 不足単位数 ===== */
+/* ===== プログラム選択・不足単位数 ===== */
 
-.requirements-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.requirements-programs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid #e2e8f0;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
   font-size: 13px;
 }
 
-.requirements-footer select {
-  min-width: 0;
-  max-width: 72%;
+.requirements-programs legend {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.requirements-programs label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   min-height: 36px;
-  padding: 4px;
   border: 1px solid #cdd9e8;
   border-radius: 4px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
+  cursor: pointer;
+}
+.requirements-programs label:has(input:checked) {
+  border-color: #3b82f6;
+  background: #edf4ff;
+}
+.requirements-programs input { margin: 0; accent-color: #3b82f6; }
+.requirements-programs:disabled { opacity: .65; }
+
+.requirements-program-detail + .requirements-program-detail {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #cdd9e8;
+}
+.requirements-header .requirements-profile {
+  margin: 8px 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #263248;
 }
 
 .credit-subjects {

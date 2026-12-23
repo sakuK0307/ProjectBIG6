@@ -1,26 +1,30 @@
 import json
+import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
+from unittest.mock import patch
 
-from flask import Flask
+from flask import Flask, render_template
 from sqlalchemy import select, update
 
 from back.api.catalog_api import catalog_api
 from back.api.enrollment_api import enrollment_api
 from back.api.profile_api import profile_api
 from back.db import db, init_db
+from back.auth import init_auth, register_user_context
 from back.import_catalog import CATALOG_PATH, import_catalog
-from back.models.catalog import CatalogLecture, CatalogLectureTime, Enrollment
+from back.models.catalog import CatalogLecture, CatalogLectureTime, Enrollment, User
 
 
 class EnrollmentApiTest(unittest.TestCase):
     def setUp(self):
         app = Flask(__name__)
-        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite://")
+        app.config.update(TESTING=True, AUTH_MODE="local", SQLALCHEMY_DATABASE_URI="sqlite://")
         init_db(app)
+        init_auth(app)
         app.register_blueprint(catalog_api)
         app.register_blueprint(profile_api)
         app.register_blueprint(enrollment_api)
@@ -49,6 +53,141 @@ class EnrollmentApiTest(unittest.TestCase):
         profile = self.client.get("/api/profile").json
         response = self.client.put("/api/profile", json={**profile, "courseType": course})
         self.assertEqual(response.status_code, 200, response.json)
+
+    def test_user_isolation_and_authenticated_requests(self):
+        app = Flask(__name__)
+        app.config.update(TESTING=True, SECRET_KEY="test-secret", SQLALCHEMY_DATABASE_URI="sqlite://")
+        init_db(app)
+        register_user_context(app, "google")
+        for blueprint in (catalog_api, profile_api, enrollment_api):
+            app.register_blueprint(blueprint)
+        self.assertEqual(app.test_cli_runner().invoke(args=["init-db"]).exit_code, 0)
+        with app.app_context():
+            db.session.add_all([User(id=2, provider="google", provider_subject="a"),
+                                User(id=3, provider="google", provider_subject="b")])
+            db.session.commit()
+        first, second = app.test_client(), app.test_client()
+        self.assertEqual(first.get("/api/enrollments").status_code, 401)
+        headers = []
+        for client, user_id in ((first, 2), (second, 3)):
+            with client.session_transaction() as session:
+                session["user_id"] = user_id
+                session["csrf"] = f"token-{user_id}"
+            headers.append({"X-User-ID": str(user_id), "X-CSRF-Token": f"token-{user_id}"})
+        a, b = headers
+        url = f"/api/enrollments/{self.subject_id}/1前"
+        notice = {"code": "123456", "year": 2024, "slots": [{"day": "月", "period": 1}]}
+        self.assertEqual(first.put(url, json={"score": 91, "lectureCode": None, "noticeSchedule": notice},
+                                   headers=a).status_code, 200)
+        self.assertEqual(second.get("/api/enrollments", headers=b).json, [])
+        self.assertEqual(second.put(url, json={"score": 45, "lectureCode": None}, headers=b).status_code, 200)
+        self.assertEqual(first.get("/api/enrollments", headers=a).json[0]["noticeSchedule"], notice)
+        self.assertEqual(second.get("/api/enrollments", headers=b).json[0]["score"], 45)
+        self.assertIsNone(second.get("/api/enrollments", headers=b).json[0]["noticeSchedule"])
+        profile = first.get("/api/profile", headers=a).json
+        self.assertEqual(first.put("/api/profile", headers=a, json={**profile, "englishGroup": 3}).status_code, 200)
+        self.assertIsNone(second.get("/api/profile", headers=b).json["englishGroup"])
+        selected = first.put("/api/profile/programs", json={"selectedPrograms": ["DE", "HM"]}, headers=a)
+        self.assertEqual(selected.status_code, 200)
+        self.assertEqual(selected.json["selectedPrograms"], ["DE", "HM"])
+        self.assertIsNone(second.get("/api/profile", headers=b).json["selectedPrograms"])
+        self.assertEqual(second.put("/api/profile/programs", json={"selectedPrograms": ["NS"]}, headers=b).status_code, 200)
+        self.assertEqual(first.get("/api/profile", headers=a).json["selectedPrograms"], ["DE", "HM"])
+        self.assertEqual(second.delete("/api/enrollments", headers=a).status_code, 409)
+        self.assertEqual(second.delete("/api/enrollments", headers={"X-User-ID": "3"}).status_code, 403)
+        self.assertEqual(second.delete("/api/enrollments", headers=b).status_code, 204)
+        self.assertEqual(second.get("/api/enrollments", headers=b).json, [])
+        self.assertEqual(first.get("/api/enrollments", headers=a).json[0]["score"], 91)
+
+    def test_guest_login_and_logout_preserve_records(self):
+        app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[1] / "templates"))
+        app.config.update(TESTING=True, AUTH_MODE="google", SQLALCHEMY_DATABASE_URI="sqlite://")
+        init_db(app)
+        with patch.dict(os.environ, {
+            "JOROUTE_SECRET_KEY": "test-secret-012345678901234567890123",
+            "GOOGLE_CLIENT_ID": "test-client", "GOOGLE_CLIENT_SECRET": "test-secret",
+            "GOOGLE_REDIRECT_URI": "http://localhost:5000/auth/google/callback",
+        }):
+            init_auth(app)
+        for blueprint in (catalog_api, profile_api, enrollment_api):
+            app.register_blueprint(blueprint)
+
+        @app.get("/")
+        def home():
+            return render_template("index.html")
+
+        self.assertEqual(app.test_cli_runner().invoke(args=["init-db"]).exit_code, 0)
+        first, second = app.test_client(), app.test_client()
+
+        def headers(client):
+            with client.session_transaction() as session:
+                return {"X-User-ID": str(session["user_id"]), "X-CSRF-Token": session["csrf"]}
+
+        guest_page = first.get("/")
+        self.assertEqual(guest_page.status_code, 200)
+        self.assertIn("Googleでログイン", guest_page.get_data(as_text=True))
+        self.assertEqual(second.get("/").status_code, 200)
+        a, b = headers(first), headers(second)
+        self.assertNotEqual(a["X-User-ID"], b["X-User-ID"])
+        url = f"/api/enrollments/{self.subject_id}/1前"
+        notice = {"code": "123456", "year": 2024, "slots": [{"day": "月", "period": 1}]}
+        self.assertEqual(first.put(url, json={"score": 91, "lectureCode": None, "noticeSchedule": notice}, headers=a).status_code, 200)
+        profile = first.get("/api/profile", headers=a).json
+        self.assertEqual(first.put("/api/profile", json={**profile, "englishGroup": 3}, headers=a).status_code, 200)
+        self.assertEqual(second.get("/api/enrollments", headers=b).json, [])
+        self.assertEqual(first.post("/auth/google").status_code, 403)
+        failed = first.get("/auth/google/callback?code=invalid&state=invalid")
+        self.assertEqual(failed.status_code, 400)
+        self.assertIn("mismatching_state", failed.get_data(as_text=True))
+        self.assertEqual(failed.headers["Referrer-Policy"], "no-referrer")
+        self.assertEqual(headers(first), a)
+        from authlib.integrations.base_client.errors import OAuthError
+        with patch("authlib.integrations.flask_client.FlaskOAuth2App.authorize_access_token",
+                   side_effect=OAuthError(error="invalid_client", description="SENSITIVE-DETAIL")):
+            failed = first.get("/auth/google/callback")
+            self.assertEqual(failed.status_code, 400)
+            self.assertIn("invalid_client", failed.get_data(as_text=True))
+            self.assertNotIn("SENSITIVE-DETAIL", failed.get_data(as_text=True))
+        self.assertEqual(headers(first), a)
+        with patch("authlib.integrations.flask_client.FlaskOAuth2App.authorize_access_token",
+                   return_value={"userinfo": {"sub": "test-account", "name": "Test User"}}):
+            self.assertEqual(first.get("/auth/google/callback").status_code, 302)
+            account = headers(first)
+            self.assertNotEqual(account["X-User-ID"], a["X-User-ID"])
+            self.assertEqual(first.get("/api/enrollments", headers=account).json[0]["noticeSchedule"], notice)
+            self.assertEqual(first.get("/api/profile", headers=account).json["englishGroup"], 3)
+            self.assertEqual(first.get("/api/enrollments", headers=a).status_code, 409)
+            self.assertIn("ログアウト", first.get("/").get_data(as_text=True))
+            self.assertEqual(second.put(url, json={"score": 45, "lectureCode": None}, headers=b).status_code, 200)
+            conflict = second.get("/auth/google/callback")
+            self.assertEqual(conflict.status_code, 200)
+            self.assertIn("ゲストに戻る", conflict.get_data(as_text=True))
+            self.assertEqual(headers(second), b)
+            self.assertEqual(second.post("/auth/continue", data={"choice": "account", "csrf": b["X-CSRF-Token"]}).status_code, 302)
+            signed_in = headers(second)
+            self.assertEqual(signed_in["X-User-ID"], account["X-User-ID"])
+            self.assertEqual(second.get("/api/enrollments", headers=signed_in).json[0]["score"], 91)
+            self.assertEqual(second.post("/logout", data={"csrf": signed_in["X-CSRF-Token"]}).status_code, 302)
+            restored = headers(second)
+            self.assertEqual(restored["X-User-ID"], b["X-User-ID"])
+            self.assertEqual(second.get("/api/enrollments", headers=restored).json[0]["score"], 45)
+        self.assertEqual(first.post("/logout", data={"csrf": account["X-CSRF-Token"]}).status_code, 302)
+        self.assertEqual(first.get("/").status_code, 200)
+        self.assertEqual(first.get("/api/enrollments", headers=headers(first)).json, [])
+
+    def test_program_selection_preserves_profile_and_supports_empty_choice(self):
+        endpoint = "/api/profile/programs"
+        self.assertIsNone(self.client.get("/api/profile").json["selectedPrograms"])
+        response = self.client.put(endpoint, json={"selectedPrograms": ["DE", "HM"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["selectedPrograms"], ["DE", "HM"])
+        profile = self.client.get("/api/profile").json
+        self.assertEqual(self.client.put("/api/profile", json={**profile, "className": "B"}).json["selectedPrograms"], ["DE", "HM"])
+        for invalid in (None, "DE", ["DE", "DE"], ["XX"], [{"id": "DE"}]):
+            self.assertEqual(self.client.put(endpoint, json={"selectedPrograms": invalid}).status_code, 400)
+        self.assertEqual(self.client.get("/api/profile").json["selectedPrograms"], ["DE", "HM"])
+        self.assertEqual(self.client.put(endpoint, json={"selectedPrograms": []}).json["selectedPrograms"], [])
+        self.assertEqual(self.client.get("/api/profile").json["className"], "B")
 
     def test_saving_one_record_preserves_other_subjects_and_terms(self):
         other_id = next(row["id"] for row in self.advanced if row["id"] != self.subject_id)
@@ -244,7 +383,7 @@ class EnrollmentApiTest(unittest.TestCase):
         with self.client.application.app_context():
             lecture = db.session.scalar(select(CatalogLecture).where(CatalogLecture.code == "641208"))
             other_id = lecture.subject_id
-            db.session.add(Enrollment(subject_id=other_id, term="1前", score=45, lecture_id=lecture.id))
+            db.session.add(Enrollment(user_id=1, subject_id=other_id, term="1前", score=45, lecture_id=lecture.id))
             db.session.commit()
         corrected = self.save(other_id, "1前", 55, "641208")
         self.assertEqual(corrected["score"], 55)
@@ -335,8 +474,9 @@ class EnrollmentApiTest(unittest.TestCase):
         with TemporaryDirectory() as directory:
             app = Flask(__name__)
             path = (Path(directory) / "test.db").as_posix()
-            app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=f"sqlite:///{path}")
+            app.config.update(TESTING=True, AUTH_MODE="local", SQLALCHEMY_DATABASE_URI=f"sqlite:///{path}")
             init_db(app)
+            init_auth(app)
             app.register_blueprint(catalog_api)
             app.register_blueprint(enrollment_api)
             try:

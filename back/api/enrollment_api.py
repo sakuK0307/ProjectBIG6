@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import aliased
 
 from back.db import db
+from back.auth import current_user_id, ensure_active_user
 from back.models.catalog import TERMS, CatalogCredit, CatalogLecture, CatalogLectureTime, CatalogSubject, Enrollment, EnrollmentNotice
 
 from .catalog_api import latest_lecture_year
@@ -21,6 +22,7 @@ enrollment_api = Blueprint("enrollment_api", __name__, url_prefix="/api")
 def begin_enrollment_write():
     # SQLiteでは保存前の確認からコミットまで他の書き込みを待たせる。
     db.session.execute(text("BEGIN IMMEDIATE"))
+    ensure_active_user()
 
 
 @enrollment_api.errorhandler(OperationalError)
@@ -136,10 +138,10 @@ def notice_schedule(body, lecture_id, existing=None):
 
 def save_notice(subject_id, term, schedule):
     if schedule is None:
-        db.session.execute(delete(EnrollmentNotice).where(EnrollmentNotice.subject_id == subject_id, EnrollmentNotice.term == term))
+        db.session.execute(delete(EnrollmentNotice).where(EnrollmentNotice.user_id == current_user_id(), EnrollmentNotice.subject_id == subject_id, EnrollmentNotice.term == term))
     else:
-        statement = insert(EnrollmentNotice).values(subject_id=subject_id, term=term, schedule=schedule)
-        db.session.execute(statement.on_conflict_do_update(index_elements=[EnrollmentNotice.subject_id, EnrollmentNotice.term],
+        statement = insert(EnrollmentNotice).values(user_id=current_user_id(), subject_id=subject_id, term=term, schedule=schedule)
+        db.session.execute(statement.on_conflict_do_update(index_elements=[EnrollmentNotice.user_id, EnrollmentNotice.subject_id, EnrollmentNotice.term],
                                                             set_={"schedule": schedule}))
 
 
@@ -174,6 +176,7 @@ def schedule_conflict(subject_id, term, lecture_id):
               & (candidate_time.period_to >= CatalogLectureTime.period_from))
         .join(candidate, candidate.id == candidate_time.lecture_id)
         .where(
+            Enrollment.user_id == current_user_id(),
             Enrollment.term == term,
             Enrollment.subject_id != subject_id,
             Enrollment.subject_id.in_(course_subject_ids()),
@@ -194,7 +197,7 @@ def schedule_conflict(subject_id, term, lecture_id):
     notices = db.session.execute(
         select(EnrollmentNotice.schedule, CatalogSubject.name)
         .join(CatalogSubject, CatalogSubject.id == EnrollmentNotice.subject_id)
-        .where(EnrollmentNotice.term == term, EnrollmentNotice.subject_id != subject_id,
+        .where(EnrollmentNotice.user_id == current_user_id(), EnrollmentNotice.term == term, EnrollmentNotice.subject_id != subject_id,
                EnrollmentNotice.subject_id.in_(course_subject_ids()))
     )
     for schedule, name in notices:
@@ -214,8 +217,8 @@ def get_enrollments():
     query = (
         select(Enrollment, CatalogLecture.code, CatalogLecture.year, EnrollmentNotice.schedule)
         .outerjoin(CatalogLecture, CatalogLecture.id == Enrollment.lecture_id)
-        .outerjoin(EnrollmentNotice, (EnrollmentNotice.subject_id == Enrollment.subject_id) & (EnrollmentNotice.term == Enrollment.term))
-        .where(Enrollment.subject_id.in_(course_subject_ids()))
+        .outerjoin(EnrollmentNotice, (EnrollmentNotice.user_id == Enrollment.user_id) & (EnrollmentNotice.subject_id == Enrollment.subject_id) & (EnrollmentNotice.term == Enrollment.term))
+        .where(Enrollment.user_id == current_user_id(), Enrollment.subject_id.in_(course_subject_ids()))
         .order_by(Enrollment.subject_id, Enrollment.term)
     )
     if term is not None:
@@ -242,12 +245,12 @@ def put_enrollment(subject_id_text, term):
     valid_score = score is None or (type(score) is int and 0 <= score <= 100)
     if "score" not in body or not valid_score:
         return jsonify(error="score は 0〜100 の整数または null を指定してください"), 400
-    current = db.session.get(Enrollment, (subject_id, term))
+    current = db.session.get(Enrollment, (current_user_id(), subject_id, term))
     lecture, error = resolve_lecture(body, subject_id, term, current.lecture_id if current is not None else None)
     if error is not None:
         return error
     lecture_id = lecture.id if lecture is not None else None
-    current_notice = db.session.get(EnrollmentNotice, (subject_id, term))
+    current_notice = db.session.get(EnrollmentNotice, (current_user_id(), subject_id, term))
     notice, error = notice_schedule(body, lecture_id, current_notice.schedule if current_notice is not None else None)
     if error is not None:
         return error
@@ -257,9 +260,9 @@ def put_enrollment(subject_id_text, term):
             return error
 
     values = {"score": score, "lecture_id": lecture_id}
-    statement = insert(Enrollment).values(subject_id=subject_id, term=term, **values)
+    statement = insert(Enrollment).values(user_id=current_user_id(), subject_id=subject_id, term=term, **values)
     statement = statement.on_conflict_do_update(
-        index_elements=[Enrollment.subject_id, Enrollment.term], set_=values
+        index_elements=[Enrollment.user_id, Enrollment.subject_id, Enrollment.term], set_=values
     )
     db.session.execute(statement)
     save_notice(subject_id, term, notice)
@@ -286,7 +289,7 @@ def move_enrollment(subject_id_text, term):
         return error
     lecture_id = lecture.id if lecture is not None else None
 
-    if db.session.get(Enrollment, (subject_id, term)) is None:
+    if db.session.get(Enrollment, (current_user_id(), subject_id, term)) is None:
         return jsonify(error="移動元の履修記録がありません"), 404
     notice, error = notice_schedule(body, lecture_id)
     if error is not None:
@@ -299,7 +302,7 @@ def move_enrollment(subject_id_text, term):
         # 学期は主キーの一部なので、移動先の重複はDBの制約で防げる。
         result = db.session.execute(
             update(Enrollment)
-            .where(Enrollment.subject_id == subject_id, Enrollment.term == term)
+            .where(Enrollment.user_id == current_user_id(), Enrollment.subject_id == subject_id, Enrollment.term == term)
             .values(term=target, lecture_id=lecture_id)
         )
         if result.rowcount == 0:
@@ -307,7 +310,7 @@ def move_enrollment(subject_id_text, term):
             return jsonify(error="移動元の履修記録がありません"), 404
 
         score = db.session.execute(
-            select(Enrollment.score).where(Enrollment.subject_id == subject_id, Enrollment.term == target)
+            select(Enrollment.score).where(Enrollment.user_id == current_user_id(), Enrollment.subject_id == subject_id, Enrollment.term == target)
         ).scalar_one()
         save_notice(subject_id, target, notice)
         result = enrollment_data(subject_id, target, score, body["lectureCode"], lecture.year if lecture is not None else None, notice)
@@ -353,13 +356,13 @@ def change_draft(term):
             db.session.rollback()
             return jsonify(error="時間割から成績を変更することはできません"), 400
 
-        key = (Enrollment.subject_id == subject_id, Enrollment.term == term)
+        key = (Enrollment.user_id == current_user_id(), Enrollment.subject_id == subject_id, Enrollment.term == term)
         current = db.session.execute(
             select(Enrollment, CatalogLecture.code, CatalogLecture.year)
             .outerjoin(CatalogLecture, CatalogLecture.id == Enrollment.lecture_id)
             .where(*key)
         ).one_or_none()
-        if db.session.get(EnrollmentNotice, (subject_id, term)) is not None:
+        if db.session.get(EnrollmentNotice, (current_user_id(), subject_id, term)) is not None:
             db.session.rollback()
             return jsonify(error="通知書から取り込んだ時間割は履修リストから変更してください"), 409
         actual = None if current is None else {"score": current[0].score, "lectureCode": current[1], "lectureYear": current[2]}
@@ -384,7 +387,7 @@ def change_draft(term):
                 changed_lectures.append((subject_id, lecture_id))
             values = {"score": after["score"], "lecture_id": lecture_id}
             if current is None:
-                statement = insert(Enrollment).values(subject_id=subject_id, term=term, **values).on_conflict_do_nothing()
+                statement = insert(Enrollment).values(user_id=current_user_id(), subject_id=subject_id, term=term, **values).on_conflict_do_nothing()
             else:
                 statement = update(Enrollment).where(*key).values(**values)
         if current is not None:
@@ -409,7 +412,7 @@ def change_draft(term):
 def delete_all_enrollments():
     # 設定のコースの履修記録を、1 回のトランザクションでまとめて消す。
     begin_enrollment_write()
-    db.session.execute(delete(Enrollment).where(Enrollment.subject_id.in_(course_subject_ids())))
+    db.session.execute(delete(Enrollment).where(Enrollment.user_id == current_user_id(), Enrollment.subject_id.in_(course_subject_ids())))
     db.session.commit()
     return "", 204
 
@@ -421,6 +424,7 @@ def delete_enrollment(subject_id_text, term):
     if error is not None:
         return error
     statement = delete(Enrollment).where(
+        Enrollment.user_id == current_user_id(),
         Enrollment.subject_id == subject_id,
         Enrollment.term == term,
         Enrollment.subject_id.in_(course_subject_ids()),
@@ -432,7 +436,7 @@ def delete_enrollment(subject_id_text, term):
             if draft_code else Enrollment.lecture_id.is_(None)
         )
         statement = statement.where(Enrollment.score.is_(None), matching_lecture,
-            ~select(EnrollmentNotice.subject_id).where(EnrollmentNotice.subject_id == Enrollment.subject_id,
+            ~select(EnrollmentNotice.subject_id).where(EnrollmentNotice.user_id == Enrollment.user_id, EnrollmentNotice.subject_id == Enrollment.subject_id,
                                                       EnrollmentNotice.term == Enrollment.term).exists())
 
     result = db.session.execute(statement)
