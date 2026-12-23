@@ -6,7 +6,7 @@
 import { Api } from "./api.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
 import {
-  cleanScore, enrollmentEligibility, esc, lectureSlots, PASS, TERM_LABEL, TERMS, termIndex, timetableDraftKey,
+  cleanScore, enrollmentEligibility, esc, lectureKey, lectureSlots, PASS, TERM_LABEL, TERMS, termIndex, timetableDraftKey,
 } from "./utils.js";
 
 // ==== このページだけの道具 ====
@@ -56,7 +56,7 @@ const attemptStatus = (a) => {
 const list = $("sheetBody");
 const courseSearch = $("courseSearch");
 const state = { subjects: [], enrollments: [] };
-const timetableInfo = Promise.all([Api.getProfile(), Api.getLectures()]).catch(() => null);
+const timetableInfo = Promise.all([Api.getProfile(), Api.getLectures({ year: "all" })]).catch(() => null);
 try {
   [state.subjects, state.enrollments] = await Promise.all([Api.getSubjects(), Api.getEnrollments()]);
 } catch (e) {
@@ -69,7 +69,7 @@ const lecturesByCode = new Map();
 const draftsBySubject = new Map();
 
 function showTimetableInfo(profile, lectures) {
-  for (const lecture of lectures) lecturesByCode.set(lecture.code, lecture);
+  for (const lecture of lectures) lecturesByCode.set(lectureKey(lecture.year, lecture.code), lecture);
   let saved;
   try {
     saved = JSON.parse(localStorage.getItem(timetableDraftKey(profile)));
@@ -81,7 +81,8 @@ function showTimetableInfo(profile, lectures) {
   for (const term of TERMS) {
     if (!Array.isArray(saved?.[term])) continue;
     for (const code of new Set(saved[term])) {
-      const lecture = lecturesByCode.get(code);
+      const legacy = typeof code === "string" && !code.includes(":") ? lectures.filter((entry) => entry.code === code) : [];
+      const lecture = lecturesByCode.get(code) ?? (legacy.length === 1 ? legacy[0] : undefined);
       if (!lecture || !byId.has(lecture.subjectId)) continue;
       if (!draftsBySubject.has(lecture.subjectId)) draftsBySubject.set(lecture.subjectId, []);
       draftsBySubject.get(lecture.subjectId).push({ term, lecture });
@@ -111,12 +112,12 @@ function tagsHtml(c) {
 
 function lectureDetails(lecture) {
   const slots = lectureSlots(lecture).map(({ day, period }) => `${day}曜${period}限`).join("・");
-  return [slots, lecture.biweekly && `隔週${lecture.biweekly}`, lecture.className && `${lecture.className}クラス`, lecture.teacher].filter(Boolean).join(" ／ ");
+  return [`${lecture.year}年度`, slots, lecture.biweekly && `隔週${lecture.biweekly}`, lecture.className && `${lecture.className}クラス`, lecture.teacher].filter(Boolean).join(" ／ ");
 }
 
 function timetableTags(c, attempts) {
-  const saved = attempts.flatMap(({ lectureCode, term }) => {
-    const lecture = lecturesByCode.get(lectureCode);
+  const saved = attempts.flatMap(({ lectureCode, lectureYear, term }) => {
+    const lecture = lecturesByCode.get(lectureKey(lectureYear, lectureCode));
     if (lecture?.subjectId !== c.id) return [];
     const details = lectureDetails(lecture);
     return details ? [`${TERM_LABEL(term)}：${details}`] : [];
@@ -268,7 +269,7 @@ async function apply(id, before, after, onSuccess) {
     state.enrollments = await Api.getEnrollments();
     const records = attemptsOf(id);
     const current = before && records.find((entry) => entry.term === before.term);
-    if ((before && (!current || current.score !== before.score || current.lectureCode !== before.lectureCode))
+    if ((before && (!current || current.score !== before.score || current.lectureCode !== before.lectureCode || current.lectureYear !== before.lectureYear))
         || (after && after.term !== before?.term && records.some((entry) => entry.term === after.term))) {
       showToast("履修記録が変更されています。現在の記録を確認してください。");
       return false;
@@ -276,9 +277,9 @@ async function apply(id, before, after, onSuccess) {
 
     let updated;
     if (before && after && before.term !== after.term) {
-      updated = await Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode });
+      updated = await Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode, lectureYear: after.lectureYear });
     } else if (after) {
-      updated = await Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode });
+      updated = await Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode, lectureYear: after.lectureYear });
     } else {
       await Api.deleteEnrollment(id, before.term);
     }
@@ -305,7 +306,7 @@ function editRecord(id, before, after) {
 }
 
 function addPlanned(id, term) {
-  return editRecord(id, null, { term, score: null, lectureCode: null });
+  return editRecord(id, null, { term, score: null, lectureCode: null, lectureYear: null });
 }
 
 function replay(from, to, reverse) {
@@ -361,7 +362,7 @@ list.addEventListener("change", (e) => {
     } else {
       // 学期を変えた：前の学期の講義は新しい学期では使えないので、講義は決まっていない状態に戻す
       // （移す先にもう同じ科目の回があれば 409）
-      editRecord(id, a, { ...a, term, lectureCode: null });
+      editRecord(id, a, { ...a, term, lectureCode: null, lectureYear: null });
     }
   } else if (e.target.classList.contains("score")) {
     if (!a) return;

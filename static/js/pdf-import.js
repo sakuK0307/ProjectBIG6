@@ -55,38 +55,43 @@ function loadPdfjs() {
 // ページごとに、同じ高さの文字を 1 行にまとめてテキストにする
 async function extractText(file) {
   const lib = await loadPdfjs();
-  const doc = await lib.getDocument({
+  const task = lib.getDocument({
     data: await file.arrayBuffer(),
     cMapUrl: CMAP_URL,
     cMapPacked: true,
     standardFontDataUrl: FONT_URL,
     isEvalSupported: false,
-  }).promise;
-  const pages = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const content = await (await doc.getPage(i)).getTextContent();
-    const items = content.items
-      .filter((it) => it.str && it.str.trim())
-      .map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5] }));
-    const lines = [];
-    for (const it of items) {
-      const line = lines.find((l) => Math.abs(l.y - it.y) < 2.5);
-      if (line) line.items.push(it);
-      else lines.push({ y: it.y, items: [it] });
+  });
+  try {
+    const doc = await task.promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const content = await (await doc.getPage(i)).getTextContent();
+      const items = content.items
+        .filter((it) => it.str && it.str.trim())
+        .map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5] }));
+      const lines = [];
+      for (const it of items) {
+        const line = lines.find((l) => Math.abs(l.y - it.y) < 2.5);
+        if (line) line.items.push(it);
+        else lines.push({ y: it.y, items: [it] });
+      }
+      lines.sort((a, b) => b.y - a.y);
+      pages.push(
+        lines
+          .map((l) =>
+            l.items
+              .sort((a, b) => a.x - b.x)
+              .map((it) => it.s)
+              .join(" "),
+          )
+          .join("\n"),
+      );
     }
-    lines.sort((a, b) => b.y - a.y);
-    pages.push(
-      lines
-        .map((l) =>
-          l.items
-            .sort((a, b) => a.x - b.x)
-            .map((it) => it.s)
-            .join(" "),
-        )
-        .join("\n"),
-    );
+    return pages.join("\n");
+  } finally {
+    await task.destroy();
   }
-  return pages.join("\n");
 }
 
 // 全角・半角をそろえ、空白を 1 つにする
@@ -167,6 +172,7 @@ function parseGrades(text, find, entrance) {
       pdfName: pdfName.replace(/^\[遠\]/, "").replace(/\*+$/, ""),
       course,
       term,
+      year,
       ...s,
       problem: !course ? "科目表にない科目です" : !term ? "学期を決められませんでした" : s.problem,
     });
@@ -175,7 +181,7 @@ function parseGrades(text, find, entrance) {
 }
 
 // 別枠の不合格科目は「科目名・担当教員・期間・区分・点数」の順で載る。
-function parseFailedGrades(rawText, find, grade) {
+function parseFailedGrades(rawText, find, grade, year) {
   const lines = rawText.split("\n").map((line) => flatten(line).trim());
   const section = lines.findIndex((line) => line.replace(/ /g, "").includes("不合格授業科目"));
   if (section < 0) return [];
@@ -203,7 +209,7 @@ function parseFailedGrades(rawText, find, grade) {
       }
       const term = course ? toTerm(grade, match[1], course) : null;
       rows.push({
-        pdfName, course, term, score,
+        pdfName, course, term, score, year,
         problem: !course ? "科目表にない不合格科目です" : !term ? "不合格科目の学期を決められませんでした" : undefined,
       });
     }
@@ -266,7 +272,7 @@ function parseRegistration(rawText, courses, year, grade, { lectures, timetableY
     const row = {
       pdfName, lecture, namedCourses, course: null, term: null, lectureCode: code, semester, kind,
       slots: weekday ? [{ day: weekday, period: Number(slot) }] : [],
-      problem: year > Number(timetableYear) ? `時間割データは${timetableYear}年度までです` : undefined,
+      lectureYear: timetableYear,
     };
     seen.set(key, row);
     rows.push(row);
@@ -309,7 +315,7 @@ function parseRegistration(rawText, courses, year, grade, { lectures, timetableY
   return rows;
 }
 
-// 科目データと照合した行を返す。講義データは通知書のときだけ取得する。
+// 科目データと照合した行を返す。開講情報はPDFに記載された年度だけを参照する。
 async function parseText(rawText, courses, entrance, loadRegistrationCatalog) {
   const text = flatten(rawText);
   const compact = text.replace(/ /g, "");
@@ -328,7 +334,7 @@ async function parseText(rawText, courses, entrance, loadRegistrationCatalog) {
     : "PDFに年度または年次の記載がないため、設定の入学年度から学年を計算します。";
 
   if (registration) {
-    const catalog = await loadRegistrationCatalog();
+    const catalog = await loadRegistrationCatalog(year);
     return { kind: "registration", issued, year, grade, gradeNote, timetableYear: catalog.timetableYear,
       rows: parseRegistration(rawText, courses, year, grade, catalog) };
   }
@@ -343,10 +349,23 @@ async function parseText(rawText, courses, entrance, loadRegistrationCatalog) {
   // 成績一覧表には前年度までの成績も載るため、各行の年度から学年を求める。
   const firstAcademicYear = hasDocumentYearAndGrade ? year - grade + 1 : entrance;
   const rows = parseGrades(text, find, firstAcademicYear);
-  for (const failed of parseFailedGrades(rawText, find, grade)) {
+  for (const failed of parseFailedGrades(rawText, find, grade, year ?? (grade ? firstAcademicYear + grade - 1 : null))) {
     const same = !failed.problem && rows.some((row) =>
       !row.problem && row.course.id === failed.course.id && row.term === failed.term);
     if (!same) rows.push(failed);
+  }
+  const years = [...new Set(rows.filter((row) => !row.problem && row.year).map((row) => row.year))];
+  const catalogs = new Map(await Promise.all(years.map(async (year) => [year, await loadRegistrationCatalog(year)])));
+  for (const row of rows) {
+    if (row.problem) continue;
+    const lectures = catalogs.get(row.year)?.lectures ?? [];
+    // 成績表には講義番号がないため、該当年度の候補が一つだけの科目を紐づける。
+    const candidates = lectures.filter((lecture) => lecture.subjectId === row.course.id &&
+      lecture.terms.some(([grade, half]) => Number(grade) <= Number(row.term[0]) && half === row.term[1]));
+    if (candidates.length === 1) {
+      row.lectureCode = candidates[0].code;
+      row.lectureYear = row.year;
+    }
   }
   return { kind: "grades", issued, year, grade, gradeNote, rows };
 }

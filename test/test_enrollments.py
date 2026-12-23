@@ -1,3 +1,4 @@
+import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,6 +12,7 @@ from back.api.catalog_api import catalog_api
 from back.api.enrollment_api import enrollment_api
 from back.api.profile_api import profile_api
 from back.db import db, init_db
+from back.import_catalog import CATALOG_PATH, import_catalog
 from back.models.catalog import CatalogLecture, CatalogLectureTime, Enrollment
 
 
@@ -77,7 +79,7 @@ class EnrollmentApiTest(unittest.TestCase):
             self.assertEqual((deleted.status_code, deleted.data), (204, b""))
 
         response = self.client.post(move_url, json=move)
-        expected = {**source, "term": "1後", "lectureCode": None}
+        expected = {**source, "term": "1後", "lectureCode": None, "lectureYear": None}
         self.assertEqual((response.status_code, response.json), (200, expected))
         self.assertEqual(self.client.get("/api/enrollments").json, [expected])
         self.assertEqual(self.client.post(move_url, json=move).status_code, 404)
@@ -169,7 +171,7 @@ class EnrollmentApiTest(unittest.TestCase):
         url = "/api/enrollments/draft/1前"
         response = self.client.patch(url, json={"changes": changes})
         self.assertEqual(response.status_code, 200, response.json)
-        replacement = {**unassigned, "lectureCode": other["code"]}
+        replacement = {**unassigned, "lectureCode": other["code"], "lectureYear": other["year"]}
         self.assertCountEqual(self.client.get("/api/enrollments").json, [replacement, old_grade])
 
         undo = [{**change, "before": change["after"], "after": change["before"]} for change in changes]
@@ -247,6 +249,46 @@ class EnrollmentApiTest(unittest.TestCase):
         corrected = self.save(other_id, "1前", 55, "641208")
         self.assertEqual(corrected["score"], 55)
         self.assertEqual(len(self.client.get("/api/enrollments").json), 2)
+
+    def test_historical_catalog_preserves_year_and_latest_subject_metadata(self):
+        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        latest_year = data["timetableYear"]
+        historical_year = latest_year - 2
+        data["timetableYear"] = historical_year
+        course = next(row for row in data["courses"] if any(o["code"] == self.lecture_code for o in row["offers"]))
+        offer = next(o for o in course["offers"] if o["code"] == self.lecture_code)
+        offer["slots"] = [{"day": "月", "period": 1}]
+        course["credits"] += 1
+        original = next(row for row in self.advanced if row["id"] == self.subject_id)
+        with self.client.application.app_context():
+            import_catalog(data)
+        self.assertEqual(self.client.get("/api/subjects").json, self.advanced)
+        latest = next(row for row in self.client.get("/api/lectures").json if row["code"] == self.lecture_code)
+        older = next(row for row in self.client.get("/api/lectures", query_string={"year": historical_year}).json if row["code"] == self.lecture_code)
+        self.assertEqual(latest["year"], latest_year)
+        self.assertEqual((older["year"], older["weekday"], older["periods"]), (historical_year, "月", [1]))
+        self.assertEqual(older["credits"], original["credits"])
+        all_versions = [row["year"] for row in self.client.get("/api/lectures", query_string={"year": "all"}).json if row["code"] == self.lecture_code]
+        self.assertCountEqual(all_versions, [historical_year, latest_year])
+        self.assertEqual(self.client.get("/api/lectures", query_string={"year": "bad"}).status_code, 400)
+        self.assertEqual(self.client.get("/api/lectures", query_string={"year": historical_year - 1}).json, [])
+
+        url = f"/api/enrollments/{self.subject_id}/1前"
+        response = self.client.put(url, json={"score": 80, "lectureCode": self.lecture_code, "lectureYear": historical_year})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["lectureYear"], historical_year)
+        updated = self.save(self.subject_id, "1前", 85, self.lecture_code)
+        self.assertEqual(updated["lectureYear"], historical_year)
+        self.assertEqual(self.client.get("/api/enrollments").json, [updated])
+
+        before = {"score": 85, "lectureCode": self.lecture_code, "lectureYear": historical_year}
+        after = {**before, "lectureYear": latest_year}
+        changes = [{"subjectId": self.subject_id, "before": before, "after": after}]
+        url = "/api/enrollments/draft/1前"
+        self.assertEqual(self.client.patch(url, json={"changes": changes}).json[0]["lectureYear"], latest_year)
+        self.assertEqual(self.client.patch(url, json={"changes": changes}).status_code, 409)
+        undo = [{**changes[0], "before": after, "after": before}]
+        self.assertEqual(self.client.patch(url, json={"changes": undo}).json[0]["lectureYear"], historical_year)
 
     def test_concurrent_conflicting_registrations(self):
         with TemporaryDirectory() as directory:

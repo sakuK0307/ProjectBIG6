@@ -86,7 +86,7 @@
 | メソッド | パス | 用途 | 状態 |
 | --- | --- | --- | --- |
 | `GET` | `/api/subjects` | 選択中のコースの科目一覧を取得する。 | 実装済み |
-| `GET` | `/api/lectures` | 講義一覧を取得する。`term` と `subject` は任意。 | 実装済み |
+| `GET` | `/api/lectures` | 講義一覧を取得する。`year`・`term`・`subject` は任意。 | 実装済み |
 | `GET`・`PUT` | `/api/profile` | 入学年度、コース、クラス、予定の集計終了学期を取得・保存する。 | 実装済み |
 | `GET` | `/api/enrollments` | 選択中のコースの履修記録を取得する。`term` は任意。 | 実装済み |
 | `PUT` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を作成・置き換えする。 | 実装済み |
@@ -96,7 +96,7 @@
 | `GET` | `/api/judgment` | 進級・卒業・プログラム修了の判定を取得する。`upto` は任意。 | 予定 |
 | `GET` | `/api/grades` | 8学期分の成績推移を取得する。 | 予定 |
 
-APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整数を使います。講義コード `code` と `lectureCode` は文字列です。保存時に、対象の時間割年度と講義コードから `lectures.id` を引き、`enrollments.lecture_id` に保存します。以下の科目IDは説明用です。
+APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整数を使います。講義コード `code` と `lectureCode` は文字列です。保存時に、対象の時間割年度（`lectureYear`）と講義コードから `lectures.id` を引き、`enrollments.lecture_id` に保存します。以下の科目IDは説明用です。
 
 ### `GET /api/subjects`
 
@@ -124,7 +124,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 ### `GET /api/lectures?term=1前&subject=1`
 
-選択中のコースの科目に紐づく講義を、DBに登録されている最新の時間割年度から返します。`term=1前` は対象学年が1年で、開講期が前期または通年の講義を指定します。`subject=1` は科目ID `1` に絞ります。`term` と `subject` は省略できます。不正な学期や科目IDの形式を指定すると `400` を返します。たとえば科目が分かっている再履修の候補を学年を問わず探す場合、`subject` だけを指定し、画面で開講期を絞れます。
+選択中のコースの科目に紐づく講義を返します。`year=2024` のように年度を指定でき、`year=all` なら全年度を取得できます。省略時は最新年度です。各講義は `year` を含みます。`term=1前` は対象学年が1年で、開講期が前期または通年の講義を指定します。`subject=1` は科目ID `1` に絞ります。`term` と `subject` は省略できます。不正な学期や科目IDの形式を指定すると `400` を返します。たとえば科目が分かっている再履修の候補を学年を問わず探す場合、`subject` だけを指定し、画面で開講期を絞れます。
 
 `terms` は、その講義が対象とする学期の配列です。講義 `641101` は `["1前"]`、通年の卒業研究 `644801` は `["4前", "4後"]` を返します。クエリの `term` は取得時の絞り込み条件で、応答の `terms` は講義ごとの対象学期です。たとえば通年講義を `?term=4前` で取得した場合も、`terms` には `["4前", "4後"]` が入ります。
 
@@ -221,7 +221,7 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 - `score` と `lectureCode` は両方を送ります。未入力の点数や未選択の講義は `null` で保存します。
 - `score` は0〜100の整数、または `null` です。`status` は `null` なら `planned`、60点以上なら `passed`、60点未満なら `failed` です。
-- 講義を指定するときは、`GET /api/lectures` と同じ最新の時間割年度から、科目IDと開講期が履修記録と合うものを選びます。通年講義は前期・後期のどちらにも紐づけられます。
+- 講義を指定するときは、科目IDと開講期が履修記録と合うものを選び、`lectureCode` と `lectureYear` を送ります。年度を省略した場合は従来どおり最新年度を使用しますが、保存済みと同じ講義コードで点数を訂正する場合は元の年度を維持します。通年講義は前期・後期のどちらにも紐づけられます。開講未定の場合は両方を `null` にします。取得結果には `lectureYear` が含まれます。
 - 時間割で講義だけを変える場合も現在の `score` を送り、履修リストで点数だけを変える場合も現在の `lectureCode` を送ります。
 
 履修下書きで講義を選ぶと、対象の科目・学期に対して `PUT` で保存します。リストで講義未選択のまま登録した科目も、時間割の候補から講義を選べます。選択済みの講義をもう一度押して外すときは、点数が未入力なら `DELETE` で履修記録を取り消します。点数が入力済みなら、`PUT` で現在の点数と `lectureCode: null` を保存します。
@@ -244,13 +244,13 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 ### `PATCH /api/enrollments/draft/{term}`
 
-時間割の登録・変更・削除・Undo・Redoで使用します。変更する科目ごとに、変更前と変更後の履修記録を送ります。`null` は履修記録なし、`{"score": null, "lectureCode": null}` は開講未定の履修予定を表します。
+時間割の登録・変更・削除・Undo・Redoで使用します。変更する科目ごとに、変更前と変更後の履修記録を送ります。`null` は履修記録なし、`{"score": null, "lectureCode": null, "lectureYear": null}` は開講未定の履修予定を表します。開講確定済みの記録は `lectureYear` を含めて変更前後を照合します。
 
 ```json
 {
   "changes": [
-    {"subjectId": 1, "before": {"score": null, "lectureCode": "641101"}, "after": null},
-    {"subjectId": 2, "before": null, "after": {"score": null, "lectureCode": "641208"}}
+    {"subjectId": 1, "before": {"score": null, "lectureCode": "641101", "lectureYear": 2026}, "after": null},
+    {"subjectId": 2, "before": null, "after": {"score": null, "lectureCode": "641208", "lectureYear": 2026}}
   ]
 }
 ```

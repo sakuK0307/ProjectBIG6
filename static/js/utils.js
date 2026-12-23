@@ -78,6 +78,8 @@ export function writePagePreference(name, value) {
     // 保存が使えないブラウザでも、画面内の切り替えは続ける。
   }
 }
+export const lectureKey = (year, code) => code == null ? null : `${year}:${code}`;
+
 // 講義のコマを [{ day, period }] の並びにする。
 // /api/lectures は、1 つの曜日なら weekday・periods、複数の曜日なら slots: [{ weekday, periods }] で返す。
 // PDF から読んだ行は、もとから slots: [{ day, period }] の形。

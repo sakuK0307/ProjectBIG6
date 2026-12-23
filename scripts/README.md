@@ -24,6 +24,15 @@
    uv run flask --app main init-db
    ```
 
+過年度の時間割を追加する場合は、出力先を変えて科目カタログを生成し、`--catalog` でファイルを指定して取り込みます。
+
+```powershell
+python scripts/build_course.py scripts/materials/course_registration_plan.xlsx scripts/materials/2024info_eng01.pdf scripts/data/course-2024.json scripts/data/rules-2024.json
+python -m flask --app main init-db --catalog scripts/data/course-2024.json
+```
+
+既存の年度の講義は保持されます。過年度のカタログを追加しても、最新の科目・単位数・集計区分は維持します。卒業要件ルールは現行年度の `static/data/rules.json` を使用します。
+
 時間割表に無かった科目が表示される。日本語Ⅰ〜Ⅴ・基礎ゼミナールなど、もともと時間割に載らない科目なら問題ない。
 
 ## 手で直す：`data/course_manual.json`

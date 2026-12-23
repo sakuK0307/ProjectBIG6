@@ -62,8 +62,8 @@ export const Api = {
   // GET /api/subjects：今のコースの科目（1 ページで 1 回だけ読む）
   getSubjects,
 
-  // GET /api/lectures：最新年度の時間割の講義。term・subject で絞れる
-  getLectures: ({ term, subject } = {}) => request("GET", `/api/lectures${q({ term, subject })}`),
+  // 年度を省略すると最新年度、all なら全年度の講義を取得する。
+  getLectures: ({ term, subject, year } = {}) => request("GET", `/api/lectures${q({ term, subject, year })}`),
 
   // GET・PUT /api/profile。getProfile は 1 ページで 1 回だけ読む。
   // { fresh: true } なら読み直す（設定の窓を開くとき。ほかのタブで変えた設定も出すため）
