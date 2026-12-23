@@ -1,6 +1,6 @@
 // ☰ メニューの中の卒業要件カード（templates/base.html のカード）を描く。
 // トップページのカード（static/src/graduation-requirements.js）をもとにして、同じ見た目・同じ数え方にした。
-// 違いは数える履修記録だけ：保存した記録（点数が入った回と履修予定）を全部数える。
+// 保存した履修記録（点数が入った回と履修予定）を全部数える。
 //   getJudgmentInput() … 科目・履修記録・設定・判定の決まりをまとめて読む
 //   judgmentJson()     … それを judge.js でプログラムごとの 9 項目に計算する
 // 履修が変わったら（list.js が "enrollments-changed" を送る）、履修記録だけ読み直して描き直す。
@@ -25,8 +25,8 @@ async function load() {
   try {
     const input = await getJudgmentInput();
     const { subjects, profile } = input;
-    const judgment = judgmentJson(input);
-    let programs = judgment.programs;
+    let judgment = judgmentJson(input);
+    const programs = judgment.programs;
     for (const p of programs) programSelect.add(new Option(`${p.id} — ${p.name}`, p.id));
     const selectedProgram = readPagePreference("graduation-program");
     programSelect.value = programs.some(({ id }) => id === selectedProgram)
@@ -50,11 +50,15 @@ async function load() {
 
     // 選んでいるプログラムの 9 項目・不足単位数・対象科目を描く
     function render() {
-      const { id: p, name, items: rows, done } = programs.find((x) => x.id === programSelect.value);
+      const { id: p, name, items: rows, done } = judgment.programs.find((x) => x.id === programSelect.value);
       renderGraduationCreditTotal(total, rows);
       profileText.textContent = `${name}（${p}）／ ${COURSE_TYPES[profile.courseType]}`;
-      status.textContent = done ? "充足" : "未充足";
+      const hasPlans = judgment.summary.plannedUnits > 0;
+      status.textContent = done ? (hasPlans ? "充足見込み" : "充足") : "未充足";
       status.classList.toggle("is-complete", done);
+      note.textContent = hasPlans
+        ? `修得済み ${judgment.summary.earnedUnits} 単位 ＋ 履修予定 ${judgment.summary.plannedUnits} 単位の見込みです。`
+        : `修得済み ${judgment.summary.earnedUnits} 単位で集計しています。`;
       shortfalls.replaceChildren();
       shortfalls.parentElement.hidden = done;
       rows.forEach(({ label, need, got }, index) => {
@@ -85,7 +89,6 @@ async function load() {
       });
     }
 
-    note.textContent = "保存した履修予定をすべて含めています。";
     render();
     programSelect.disabled = false;
     programSelect.addEventListener("change", () => {
@@ -101,7 +104,7 @@ async function load() {
       try {
         const next = judgmentJson({ ...input, enrollments: await Api.getEnrollments() });
         if (mine !== latest) return;
-        programs = next.programs;
+        judgment = next;
         render();
       } catch (error) {
         console.error(error);

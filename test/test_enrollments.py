@@ -1,11 +1,17 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Barrier
 
 from flask import Flask
+from sqlalchemy import select, update
 
 from back.api.catalog_api import catalog_api
 from back.api.enrollment_api import enrollment_api
 from back.api.profile_api import profile_api
-from back.db import init_db
+from back.db import db, init_db
+from back.models.catalog import CatalogLecture, CatalogLectureTime, Enrollment
 
 
 class EnrollmentApiTest(unittest.TestCase):
@@ -147,3 +153,126 @@ class EnrollmentApiTest(unittest.TestCase):
         self.assertEqual(invalid_id.status_code, 400)
         self.assertEqual(self.client.get("/api/enrollments", query_string={"term": "5前"}).status_code, 400)
         self.assertEqual(self.client.get("/api/enrollments").json, [saved])
+
+    def test_draft_replacement_undo_redo_preserves_unassigned_plan(self):
+        other = next(row for row in self.client.get("/api/lectures", query_string={"term": "1前"}).json
+                     if row["subjectId"] != self.subject_id)
+        other_id = other["subjectId"]
+        original = self.save(self.subject_id, "1前", None, self.lecture_code)
+        unassigned = self.save(other_id, "1前", None)
+        old_grade = self.save(self.subject_id, "2前", 45)
+        changes = [
+            {"subjectId": self.subject_id, "before": {"score": None, "lectureCode": self.lecture_code}, "after": None},
+            {"subjectId": other_id, "before": {"score": None, "lectureCode": None},
+             "after": {"score": None, "lectureCode": other["code"]}},
+        ]
+        url = "/api/enrollments/draft/1前"
+        response = self.client.patch(url, json={"changes": changes})
+        self.assertEqual(response.status_code, 200, response.json)
+        replacement = {**unassigned, "lectureCode": other["code"]}
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [replacement, old_grade])
+
+        undo = [{**change, "before": change["after"], "after": change["before"]} for change in changes]
+        self.assertEqual(self.client.patch(url, json={"changes": undo}).status_code, 200)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [original, unassigned, old_grade])
+        self.assertEqual(self.client.patch(url, json={"changes": changes}).status_code, 200)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [replacement, old_grade])
+
+    def test_draft_replacement_rolls_back_when_second_change_fails(self):
+        other_id = next(row["id"] for row in self.advanced if row["id"] != self.subject_id)
+        original = self.save(self.subject_id, "1前", None, self.lecture_code)
+        changes = [
+            {"subjectId": self.subject_id, "before": {"score": None, "lectureCode": self.lecture_code}, "after": None},
+            {"subjectId": other_id, "before": None, "after": {"score": None, "lectureCode": "invalid"}},
+        ]
+        url = "/api/enrollments/draft/1前"
+        self.assertEqual(self.client.patch(url, json={"changes": changes}).status_code, 400)
+        self.assertEqual(self.client.get("/api/enrollments").json, [original])
+
+        graded = self.save(other_id, "1前", 0)
+        self.assertEqual(self.client.patch(url, json={"changes": changes}).status_code, 409)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [original, graded])
+        changes[1]["before"] = {"score": 0, "lectureCode": None}
+        changes[1]["after"] = None
+        self.assertEqual(self.client.patch(url, json={"changes": changes}).status_code, 400)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [original, graded])
+
+    def test_schedule_conflict_in_put_move_and_draft(self):
+        lectures = {row["code"]: row for row in self.client.get("/api/lectures").json}
+        other_id = lectures["641208"]["subjectId"]
+        first = self.save(self.subject_id, "1前", None, self.lecture_code)
+        other = self.save(other_id, "2前", None, "641208")
+        body = {"score": None, "lectureCode": "641208"}
+        self.assertEqual(self.client.put(f"/api/enrollments/{other_id}/1前", json=body).status_code, 409)
+        self.assertEqual(self.client.post(f"/api/enrollments/{other_id}/2前/move",
+                                         json={"to": "1前", "lectureCode": "641208"}).status_code, 409)
+        change = {"subjectId": other_id, "before": None, "after": body}
+        self.assertEqual(self.client.patch("/api/enrollments/draft/1前", json={"changes": [change]}).status_code, 409)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [first, other])
+
+        # 新しい講義が先に指定されても、元の予定を削除した最終状態で判定する。
+        remove = {"subjectId": self.subject_id, "before": {"score": None, "lectureCode": self.lecture_code}, "after": None}
+        self.assertEqual(self.client.patch("/api/enrollments/draft/1前", json={"changes": [change, remove]}).status_code, 200)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [other, {**other, "term": "1前"}])
+
+    def test_biweekly_lectures_allow_alternate_weeks(self):
+        lectures = {row["code"]: row for row in self.client.get("/api/lectures").json}
+        physics = lectures["641209"]["subjectId"]
+        chemistry = lectures["641212"]["subjectId"]
+        first = self.save(physics, "1前", None, "641209")
+        second = self.save(chemistry, "1前", None, "641212")
+        response = self.client.put(f"/api/enrollments/{chemistry}/1前", json={"score": None, "lectureCode": "641213"})
+        self.assertEqual(response.status_code, 409)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [first, second])
+
+        # 毎週授業が連続コマの後半だけと重なる場合も登録できない。
+        with self.client.application.app_context():
+            lecture_id = db.session.scalar(select(CatalogLecture.id).where(CatalogLecture.code == self.lecture_code))
+            db.session.execute(update(CatalogLectureTime).where(CatalogLectureTime.lecture_id == lecture_id)
+                               .values(weekday="火", period_from=4, period_to=4))
+            db.session.commit()
+        response = self.client.put(f"/api/enrollments/{self.subject_id}/1前",
+                                   json={"score": None, "lectureCode": self.lecture_code})
+        self.assertEqual(response.status_code, 409)
+        self.assertCountEqual(self.client.get("/api/enrollments").json, [first, second])
+
+    def test_existing_conflict_does_not_prevent_score_correction(self):
+        self.save(self.subject_id, "1前", None, self.lecture_code)
+        # 旧版で保存されていた重複記録を再現する。
+        with self.client.application.app_context():
+            lecture = db.session.scalar(select(CatalogLecture).where(CatalogLecture.code == "641208"))
+            other_id = lecture.subject_id
+            db.session.add(Enrollment(subject_id=other_id, term="1前", score=45, lecture_id=lecture.id))
+            db.session.commit()
+        corrected = self.save(other_id, "1前", 55, "641208")
+        self.assertEqual(corrected["score"], 55)
+        self.assertEqual(len(self.client.get("/api/enrollments").json), 2)
+
+    def test_concurrent_conflicting_registrations(self):
+        with TemporaryDirectory() as directory:
+            app = Flask(__name__)
+            path = (Path(directory) / "test.db").as_posix()
+            app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=f"sqlite:///{path}")
+            init_db(app)
+            app.register_blueprint(catalog_api)
+            app.register_blueprint(enrollment_api)
+            try:
+                result = app.test_cli_runner().invoke(args=["init-db"])
+                self.assertEqual(result.exit_code, 0, result.output)
+                client = app.test_client()
+                lectures = {row["code"]: row for row in client.get("/api/lectures").json}
+                barrier = Barrier(2)
+
+                def register(code):
+                    subject_id = lectures[code]["subjectId"]
+                    barrier.wait(timeout=5)
+                    return app.test_client().put(f"/api/enrollments/{subject_id}/1前",
+                                                 json={"score": None, "lectureCode": code}).status_code
+
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    statuses = list(executor.map(register, ("641101", "641208")))
+                self.assertCountEqual(statuses, [200, 409])
+                self.assertEqual(len(client.get("/api/enrollments").json), 1)
+            finally:
+                with app.app_context():
+                    db.engine.dispose()

@@ -1,20 +1,35 @@
 """科目・学期ごとの履修記録の取得と更新。"""
 
-from sqlite3 import SQLITE_CONSTRAINT_PRIMARYKEY
+from sqlite3 import SQLITE_BUSY, SQLITE_CONSTRAINT_PRIMARYKEY, SQLITE_LOCKED
 
 from flask import Blueprint, jsonify, request
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, text, update
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm import aliased
 
 from back.db import db
-from back.models.catalog import TERMS, CatalogCredit, CatalogLecture, Enrollment
+from back.models.catalog import TERMS, CatalogCredit, CatalogLecture, CatalogLectureTime, CatalogSubject, Enrollment
 
 from .catalog_api import latest_lecture_year
 from .profile_api import current_profile
 
 
 enrollment_api = Blueprint("enrollment_api", __name__, url_prefix="/api")
+
+
+def begin_enrollment_write():
+    # SQLiteでは保存前の確認からコミットまで他の書き込みを待たせる。
+    db.session.execute(text("BEGIN IMMEDIATE"))
+
+
+@enrollment_api.errorhandler(OperationalError)
+def handle_database_error(error):
+    db.session.rollback()
+    code = getattr(error.orig, "sqlite_errorcode", 0) or 0
+    if (code & 0xff) in (SQLITE_BUSY, SQLITE_LOCKED):
+        return jsonify(error="履修記録を保存中です。少し待ってから再度操作してください"), 503
+    raise error
 
 
 def course_subject_ids():
@@ -83,6 +98,52 @@ def resolve_lecture(body, subject_id, term):
     return lecture.id, None
 
 
+def valid_draft_snapshot(value):
+    if value is None:
+        return True
+    if not isinstance(value, dict) or set(value) != {"score", "lectureCode"}:
+        return False
+    score, code = value["score"], value["lectureCode"]
+    valid_score = score is None or (type(score) is int and 0 <= score <= 100)
+    valid_code = code is None or (isinstance(code, str) and bool(code))
+    return valid_score and valid_code
+
+
+def schedule_conflict(subject_id, term, lecture_id):
+    if lecture_id is None:
+        return None
+    candidate = aliased(CatalogLecture)
+    candidate_time = aliased(CatalogLectureTime)
+    # 連続コマの一部だけが重なる場合も衝突。隔週A・Bが異なる場合は同時履修できる。
+    conflict = db.session.execute(
+        select(CatalogSubject.name, CatalogLecture.code, CatalogLectureTime.weekday,
+               CatalogLectureTime.period_from, candidate_time.period_from)
+        .select_from(Enrollment)
+        .join(CatalogLecture, CatalogLecture.id == Enrollment.lecture_id)
+        .join(CatalogSubject, CatalogSubject.id == Enrollment.subject_id)
+        .join(CatalogLectureTime, CatalogLectureTime.lecture_id == CatalogLecture.id)
+        .join(candidate_time, (candidate_time.weekday == CatalogLectureTime.weekday)
+              & (candidate_time.period_from <= CatalogLectureTime.period_to)
+              & (candidate_time.period_to >= CatalogLectureTime.period_from))
+        .join(candidate, candidate.id == candidate_time.lecture_id)
+        .where(
+            Enrollment.term == term,
+            Enrollment.subject_id != subject_id,
+            Enrollment.subject_id.in_(course_subject_ids()),
+            candidate.id == lecture_id,
+            or_(candidate.biweekly.is_(None), CatalogLecture.biweekly.is_(None),
+                candidate.biweekly == CatalogLecture.biweekly),
+        )
+        .limit(1)
+    ).first()
+    if conflict is None:
+        return None
+    name, code, day, existing_start, candidate_start = conflict
+    period = max(existing_start, candidate_start)
+    db.session.rollback()
+    return jsonify(error=f"{name}（{code}）と{day}曜{period}限が重複しています"), 409
+
+
 @enrollment_api.get("/enrollments")
 def get_enrollments():
     term = request.args.get("term")
@@ -107,6 +168,7 @@ def get_enrollments():
 
 @enrollment_api.put("/enrollments/<subject_id_text>/<term>")
 def put_enrollment(subject_id_text, term):
+    begin_enrollment_write()
     subject_id, error = registration_subject(subject_id_text, term)
     if error is not None:
         return error
@@ -122,6 +184,12 @@ def put_enrollment(subject_id_text, term):
     if error is not None:
         return error
 
+    current = db.session.get(Enrollment, (subject_id, term))
+    if current is None or current.lecture_id != lecture_id:
+        error = schedule_conflict(subject_id, term, lecture_id)
+        if error is not None:
+            return error
+
     values = {"score": score, "lecture_id": lecture_id}
     statement = insert(Enrollment).values(subject_id=subject_id, term=term, **values)
     statement = statement.on_conflict_do_update(
@@ -134,6 +202,7 @@ def put_enrollment(subject_id_text, term):
 
 @enrollment_api.post("/enrollments/<subject_id_text>/<term>/move")
 def move_enrollment(subject_id_text, term):
+    begin_enrollment_write()
     subject_id, error = registration_subject(subject_id_text, term)
     if error is not None:
         return error
@@ -145,6 +214,12 @@ def move_enrollment(subject_id_text, term):
     if target not in TERMS or target == term:
         return jsonify(error="to は現在と異なる 1前〜4後 の学期を指定してください"), 400
     lecture_id, error = resolve_lecture(body, subject_id, target)
+    if error is not None:
+        return error
+
+    if db.session.get(Enrollment, (subject_id, term)) is None:
+        return jsonify(error="移動元の履修記録がありません"), 404
+    error = schedule_conflict(subject_id, target, lecture_id)
     if error is not None:
         return error
 
@@ -171,9 +246,90 @@ def move_enrollment(subject_id_text, term):
     return jsonify(enrollment_data(subject_id, target, score, body["lectureCode"]))
 
 
+@enrollment_api.patch("/enrollments/draft/<term>")
+def change_draft(term):
+    """時間割の変更をまとめて保存し、途中で失敗した場合は全件取り消す。"""
+    body = request.get_json(silent=True)
+    changes = body.get("changes") if isinstance(body, dict) else None
+    if term not in TERMS or not isinstance(changes, list) or not changes:
+        return jsonify(error="学期と変更する履修記録を指定してください"), 400
+
+    begin_enrollment_write()
+    seen = set()
+    results = []
+    changed_lectures = []
+    for change in changes:
+        if not isinstance(change, dict) or not {"subjectId", "before", "after"} <= change.keys():
+            db.session.rollback()
+            return jsonify(error="変更前と変更後の履修記録を指定してください"), 400
+        subject_id, error = registration_subject(str(change["subjectId"]), term)
+        if error is not None:
+            db.session.rollback()
+            return error
+        before, after = change["before"], change["after"]
+        if subject_id in seen or not valid_draft_snapshot(before) or not valid_draft_snapshot(after):
+            db.session.rollback()
+            return jsonify(error="変更する履修記録が不正です"), 400
+        seen.add(subject_id)
+
+        # 時間割の変更では点数の登録・変更・削除を行わない。
+        previous_score = before["score"] if before is not None else None
+        next_score = after["score"] if after is not None else None
+        if previous_score != next_score:
+            db.session.rollback()
+            return jsonify(error="時間割から成績を変更することはできません"), 400
+
+        key = (Enrollment.subject_id == subject_id, Enrollment.term == term)
+        current = db.session.execute(
+            select(Enrollment, CatalogLecture.code)
+            .outerjoin(CatalogLecture, CatalogLecture.id == Enrollment.lecture_id)
+            .where(*key)
+        ).one_or_none()
+        actual = None if current is None else {"score": current[0].score, "lectureCode": current[1]}
+        if actual != before:
+            db.session.rollback()
+            return jsonify(error="履修記録が更新されています。時間割を確認してください。"), 409
+
+        if after == before:
+            if after is not None:
+                results.append(enrollment_data(subject_id, term, after["score"], after["lectureCode"]))
+            continue
+        if after is None:
+            statement = delete(Enrollment).where(*key)
+        else:
+            lecture_id, error = resolve_lecture(after, subject_id, term)
+            if error is not None:
+                db.session.rollback()
+                return error
+            if lecture_id is not None and (current is None or current[0].lecture_id != lecture_id):
+                changed_lectures.append((subject_id, lecture_id))
+            values = {"score": after["score"], "lecture_id": lecture_id}
+            if current is None:
+                statement = insert(Enrollment).values(subject_id=subject_id, term=term, **values).on_conflict_do_nothing()
+            else:
+                statement = update(Enrollment).where(*key).values(**values)
+        if current is not None:
+            record = current[0]
+            statement = statement.where(Enrollment.score == record.score, Enrollment.lecture_id == record.lecture_id)
+        if db.session.execute(statement).rowcount != 1:
+            db.session.rollback()
+            return jsonify(error="履修記録が更新されています。時間割を確認してください。"), 409
+        if after is not None:
+            results.append(enrollment_data(subject_id, term, after["score"], after["lectureCode"]))
+
+    # 置き換えやUndoは全件を反映した状態で重複を確認する。
+    for subject_id, lecture_id in changed_lectures:
+        error = schedule_conflict(subject_id, term, lecture_id)
+        if error is not None:
+            return error
+    db.session.commit()
+    return jsonify(results)
+
+
 @enrollment_api.delete("/enrollments")
 def delete_all_enrollments():
     # 設定のコースの履修記録を、1 回のトランザクションでまとめて消す。
+    begin_enrollment_write()
     db.session.execute(delete(Enrollment).where(Enrollment.subject_id.in_(course_subject_ids())))
     db.session.commit()
     return "", 204
@@ -181,6 +337,7 @@ def delete_all_enrollments():
 
 @enrollment_api.delete("/enrollments/<subject_id_text>/<term>")
 def delete_enrollment(subject_id_text, term):
+    begin_enrollment_write()
     subject_id, error = parse_enrollment_key(subject_id_text, term)
     if error is not None:
         return error

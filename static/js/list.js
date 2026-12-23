@@ -111,7 +111,7 @@ function tagsHtml(c) {
 
 function lectureDetails(lecture) {
   const slots = lectureSlots(lecture).map(({ day, period }) => `${day}曜${period}限`).join("・");
-  return [slots, lecture.className && `${lecture.className}クラス`, lecture.teacher].filter(Boolean).join(" ／ ");
+  return [slots, lecture.biweekly && `隔週${lecture.biweekly}`, lecture.className && `${lecture.className}クラス`, lecture.teacher].filter(Boolean).join(" ／ ");
 }
 
 function timetableTags(c, attempts) {

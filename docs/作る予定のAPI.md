@@ -91,6 +91,7 @@
 | `GET` | `/api/enrollments` | 選択中のコースの履修記録を取得する。`term` は任意。 | 実装済み |
 | `PUT` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を作成・置き換えする。 | 実装済み |
 | `POST` | `/api/enrollments/{subjectId}/{term}/move` | 履修1回分を別の学期へ移す。 | 実装済み |
+| `PATCH` | `/api/enrollments/draft/{term}` | 時間割の履修予定をまとめて変更する。 | 実装済み |
 | `DELETE` | `/api/enrollments/{subjectId}/{term}` | 履修1回分を取り消す。 | 実装済み |
 | `GET` | `/api/judgment` | 進級・卒業・プログラム修了の判定を取得する。`upto` は任意。 | 予定 |
 | `GET` | `/api/grades` | 8学期分の成績推移を取得する。 | 予定 |
@@ -241,11 +242,30 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 サーバーは記録の学期と講義を1回の更新で変更し、`200 OK` と移動後の履修レコードを返します。移動先に同じ科目の履修があれば `409 Conflict` を返し、両方の履修記録がそのまま残ります。移動元と移動先が同じ学期なら `400 Bad Request` を返します。
 
+### `PATCH /api/enrollments/draft/{term}`
+
+時間割の登録・変更・削除・Undo・Redoで使用します。変更する科目ごとに、変更前と変更後の履修記録を送ります。`null` は履修記録なし、`{"score": null, "lectureCode": null}` は開講未定の履修予定を表します。
+
+```json
+{
+  "changes": [
+    {"subjectId": 1, "before": {"score": null, "lectureCode": "641101"}, "after": null},
+    {"subjectId": 2, "before": null, "after": {"score": null, "lectureCode": "641208"}}
+  ]
+}
+```
+
+全件を1回のトランザクションで保存し、成功時は変更後の履修記録の配列を `200 OK` で返します（削除した記録は配列に含みません）。変更前の記録がDBと一致しない場合は `409 Conflict`、点数の変更や不正な講義コードなどは `400 Bad Request` を返し、全件の変更を取り消します。
+
+講義の新規登録・変更・学期移動では、DB上の曜日・時限を確認します。同じ学期で時間が重なる場合は `409 Conflict` を返します。連続コマの一部が重なる場合も対象です。隔週のAとBは別の週として扱い、毎週の講義は両方の週と重複します。開講未定の科目は時間割の重複判定から外れます。現在の開講情報を維持した点数訂正は、既存の時間割に重複があっても行えます。一括変更は全件反映後の状態で判定します。
+
+履修記録の書き込みが集中し、DBのロック待ちがタイムアウトした場合は `503 Service Unavailable` を返します。時間を置いて再度操作できます。
+
 ### `DELETE /api/enrollments/{subjectId}/{term}`
 
 選択中のコースの履修1回分を取り消し、`204 No Content` を返します。対象の記録がすでに消えている場合や、そのコースの一覧に表示されない場合も `204` です。講義との紐づけだけを外す場合は、現在の点数と `lectureCode: null` を `PUT` で送ります。
 
-履修下書きで講義を押し直すか、「元に戻す」や「クリア」で点数未入力の履修を取り消すときは、たとえば `DELETE /api/enrollments/1/1前?draftLectureCode=641101` を送ります。`draftLectureCode` を指定すると、点数が未入力で、保存済みの講義コードがその値と一致する場合にだけ取り消します。講義が未選択の場合は `draftLectureCode=` を指定します。条件に合う履修予定がなければ `409 Conflict` と `{"error":"理由"}` を返します。
+点数未入力の履修予定だけを取り消す場合は、たとえば `DELETE /api/enrollments/1/1前?draftLectureCode=641101` を送ります。`draftLectureCode` を指定すると、点数が未入力で、保存済みの講義コードがその値と一致する場合にだけ取り消します。講義が未選択の場合は `draftLectureCode=` を指定します。条件に合う履修予定がなければ `409 Conflict` と `{"error":"理由"}` を返します。現在の履修下書き画面は、まとめて変更する `PATCH /api/enrollments/draft/{term}` を使用します。
 
 ### `GET /api/judgment?upto=2後`
 

@@ -83,6 +83,9 @@ export const Api = {
   // PUT /api/enrollments/{subjectId}/{term}：{ score, lectureCode } で 1 回分を作る・置き換える
   putEnrollment: (subjectId, term, body) => request("PUT", path(subjectId, term), body),
 
+  // 時間割の変更前後の履修記録をまとめて保存する。
+  changeDraft: (term, changes) => request("PATCH", `/api/enrollments/draft/${encodeURIComponent(term)}`, { changes }),
+
   // POST /api/enrollments/{subjectId}/{term}/move：{ to, lectureCode } で学期を移す
   moveEnrollment: (subjectId, term, body) => request("POST", `${path(subjectId, term)}/move`, body),
 
