@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 from flask.cli import with_appcontext
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -95,12 +95,16 @@ def catalog_rows(courses, year):
 
         for offer in course["offers"]:
             code = offer["code"]
+            english_group = None
+            if name.startswith("英語コミュニケーション"):
+                english_group = next((i for i, marker in enumerate("①②③④", 1) if marker in offer.get("label", "")), None)
             lecture = {
                 "year": year,
                 "code": code,
                 "grade": int(term[0]),
                 "semester": offer["sem"],
                 "class_name": offer["cls"],
+                "english_group": english_group,
                 "biweekly": offer["biweekly"],
                 "room": offer["room"],
                 "teacher": offer["teacher"],
@@ -137,19 +141,22 @@ def import_catalog(data):
     subjects, credits, categories, lectures = catalog_rows(courses, year)
 
     with db.engine.begin() as connection:
-        # 科目名の一致で共通IDを再利用する。
-        upsert_rows(connection, CatalogSubject.__table__, list(subjects.values()), ("name",))
+        # 過年度の時間割を追加しても、最新カタログの科目・単位情報を上書きしない。
+        latest = connection.scalar(select(func.max(CatalogLecture.year)))
+        existing_names = set(connection.scalars(select(CatalogSubject.name)))
+        metadata_names = [name for name in subjects if latest is None or year >= latest or name not in existing_names]
+        upsert_rows(connection, CatalogSubject.__table__, [subjects[name] for name in metadata_names], ("name",))
         subject_ids = dict(connection.execute(select(CatalogSubject.name, CatalogSubject.id)).all())
-        imported_subject_ids = [subject_ids[name] for name in subjects]
+        imported_subject_ids = [subject_ids[name] for name in metadata_names]
         credit_rows = [
             dict(row, subject_id=subject_ids[name])
-            for name, rows in credits.items()
-            for row in rows
+            for name in metadata_names
+            for row in credits[name]
         ]
         category_rows = [
             dict(row, subject_id=subject_ids[name])
-            for name, rows in categories.items()
-            for row in rows
+            for name in metadata_names
+            for row in categories[name]
         ]
         replace_child_rows(
             connection, CatalogCredit.__table__, CatalogCredit.subject_id, imported_subject_ids, credit_rows,
@@ -177,14 +184,15 @@ def import_catalog(data):
 
 
 @click.command("init-db")
+@click.option("--catalog", type=click.Path(path_type=Path, dir_okay=False), default=CATALOG_PATH)
 @with_appcontext
-def init_db_command():
+def init_db_command(catalog):
     """course.json の科目・講義をSQLiteに登録します。"""
     try:
-        data = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        data = json.loads(catalog.read_text(encoding="utf-8"))
         year, subjects, credits, categories, lectures, times = import_catalog(data)
     except (OSError, KeyError, TypeError, ValueError) as error:
-        raise click.ClickException(f"{CATALOG_PATH.name} を取り込めませんでした。{error}") from error
+        raise click.ClickException(f"{catalog.name} を取り込めませんでした。{error}") from error
     except IntegrityError as error:
         raise click.ClickException(f"DBの制約に合わないデータがあります。{error.orig}") from error
 

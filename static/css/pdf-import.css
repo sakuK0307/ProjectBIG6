@@ -19,6 +19,7 @@
 .import-body h2 { margin: 0 0 4px; font-size: 18px; }
 .import-meta { margin: 0; color: #64748b; font-size: 13px; }
 .import-table-wrap { overflow: auto; min-height: 0; flex: 1; margin-top: 8px; border: 1px solid #e2e8f0; border-radius: 4px; }
+.import-file-summary { padding: 8px 10px; overflow-wrap: anywhere; }
 .import-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .import-table th, .import-table td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; white-space: nowrap; }
 .import-table thead th { position: sticky; top: 0; background: #dce4ef; }

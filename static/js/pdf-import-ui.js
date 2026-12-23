@@ -1,117 +1,177 @@
 import { Api } from "./api.js";
 import { readPdf } from "./pdf-import.js";
-import { enrollmentEligibility, esc, TERM_LABEL } from "./utils.js";
+import { enrollmentEligibility, esc, TERM_LABEL, termIndex } from "./utils.js";
 
-const registrationCatalogYear = 2026;
+// 同じ科目・学期の行をまとめ、発行日が新しいPDFを後にする。
+function groupRows(rows) {
+  const groups = new Map();
+  const ordered = [...rows].sort((a, b) =>
+    (a.issued ?? "").localeCompare(b.issued ?? "") || a.sourceIndex - b.sourceIndex);
+  for (const row of ordered) {
+    const key = `${row.course.id}:${row.term}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return [...groups.values()].sort((a, b) => termIndex(a[0].term) - termIndex(b[0].term));
+}
 
-// ヘッダーの「PDF」ボタンと取り込みの窓を動くようにする。
-// refresh：取り込んだあとにページを描き直す関数、notify：結果の知らせを出す関数（ページごとに渡す）
+function registrationWarning(row, enrollments) {
+  const eligibility = enrollmentEligibility(enrollments, row.course.id, row.term);
+  if (eligibility === "earned") return "以前の学期に修得済みです";
+  if (eligibility === "pending") return "以前の学期に成績未確定の履修があります";
+  if (row.isRetakeLecture && eligibility !== "retake") return "再履修には以前の学期の不合格記録が必要です";
+  return "";
+}
+
+function scheduleFromNotice(row) {
+  return { code: row.lectureCode, year: row.lectureYear, slots: row.slots };
+}
+
+function newestGrade(rows) {
+  const grades = rows.filter((row) => row.kind === "grades");
+  return grades.findLast((row) => row.score != null) ?? grades.at(-1);
+}
+
 export function setupPdfImport({ refresh, notify }) {
-  // ==== PDF から読み込む（読み取り結果を窓で確かめてから、チェックした行だけ入れる） ====
   const byId = (id) => document.getElementById(id);
   const importButton = byId("pdfImportBtn");
   const importDialog = byId("importDialog");
   const importBody = byId("importBody");
   let importResult = null;
 
-  // 窓を閉じるだけのボタン
   const closeButton = (label = "閉じる") => `<div class="import-actions"><button value="cancel">${label}</button></div>`;
 
-  // 表の「学期」と「結果（成績一覧表）／日時（通知書）」の 2 マス
-  function timingCells(row, registration) {
+  function timingCells(row) {
     const term = row.term ? TERM_LABEL(row.term) : "—";
-    if (!registration) {
-      const result = row.problem || row.note || (row.score != null ? `${row.score}点` : row.result);
+    if (row.kind !== "registration") {
+      const result = row.problem || row.note || (row.score != null ? `${row.score}点` : row.result ?? "履修中");
       return `<td>${term}</td><td>${esc(result)}</td>`;
     }
     const slots = row.slots.map(({ day, period }) => `${day}曜${period}限`).join("・");
-    const timing = row.noLecture ? "時間割にないため科目と学期だけ取り込みます" : slots || "時間割枠外";
-    return `<td>${term}</td><td>${esc(row.problem || `${row.attemptLabel}・${timing}`)}</td>`;
+    const timing = slots ? `${slots}${row.noLecture ? "（通知書）" : ""}` : "時間割枠外";
+    return `<td>${term}</td><td>${esc(row.problem || row.warning || `${row.attemptLabel}・${timing}`)}</td>`;
   }
 
   importButton.addEventListener("click", () => byId("pdfInput").click());
   byId("pdfInput").addEventListener("change", async (e) => {
-    const file = e.target.files[0];
+    const files = [...e.target.files];
     e.target.value = "";
-    if (!file) return;
+    if (!files.length) return;
     importResult = null;
-    importBody.innerHTML = `<h2 id="importTitle">PDF を読み取っています…</h2><p class="import-meta">${esc(file.name)}</p>`;
+    importButton.disabled = true;
+    importBody.innerHTML = `<h2 id="importTitle">PDF を読み取っています…</h2>`;
     importDialog.showModal();
     try {
-      const [subjects, profile] = await Promise.all([Api.getSubjects(), Api.getProfile()]);
-      importResult = await readPdf(file, subjects, profile.entrance, async () => {
-        // /api/lectures は DB にある最新年度（今は 2026 年度）の時間割を返す
-        const lectures = await Api.getLectures();
-        return { lectures, timetableYear: registrationCatalogYear };
-      });
-      if (importResult.kind === "registration") {
-        const enrollments = await Api.getEnrollments();
-        for (const row of importResult.rows) {
-          if (row.problem) continue;
-          const eligibility = enrollmentEligibility(enrollments, row.course.id, row.term);
-          if (eligibility === "earned") row.problem = "以前の学期に修得済みです";
-          else if (eligibility === "pending") row.problem = "以前の学期に成績未確定の履修があります";
-          else if (row.isRetakeLecture && eligibility !== "retake") row.problem = "再履修には以前の学期の不合格記録が必要です";
-          else row.attemptLabel = eligibility === "retake" ? "再履修" : "初履修";
+      const [subjects, profile, enrollments] = await Promise.all([
+        Api.getSubjects(), Api.getProfile(), Api.getEnrollments(),
+      ]);
+      const catalogs = new Map();
+      const loadCatalog = (year) => {
+        if (!catalogs.has(year)) {
+          catalogs.set(year, Api.getLectures({ year }).then((lectures) => ({ lectures, timetableYear: year })));
+        }
+        return catalogs.get(year);
+      };
+      const documents = [];
+      const rows = [];
+      // 一度に多数のPDFを展開せず、年度ごとの講義データは再利用する。
+      for (const [sourceIndex, file] of files.entries()) {
+        if (!importDialog.open) return;
+        importBody.innerHTML = `<h2 id="importTitle">PDF を読み取っています…</h2>
+          <p class="import-meta">${sourceIndex + 1} / ${files.length}　${esc(file.name)}</p>`;
+        try {
+          const result = await readPdf(file, subjects, profile.entrance, loadCatalog);
+          const document = { ...result, fileName: file.name };
+          if (!result.kind || !result.rows.length) document.error = "取り込める内容が見つかりませんでした";
+          documents.push(document);
+          for (const row of result.rows) {
+            rows.push({ ...row, kind: result.kind, issued: result.issued, fileName: file.name, sourceIndex });
+          }
+        } catch (error) {
+          documents.push({ fileName: file.name, rows: [], error: error.message || String(error) });
         }
       }
+      if (!importDialog.open) return;
+
+      // 成績PDFを先に反映した状態を見積もり、再履修の通知書も同時に確認する。
+      const projected = [...enrollments];
+      for (const group of groupRows(rows.filter((row) => !row.problem))) {
+        const grade = newestGrade(group);
+        if (!grade || grade.score == null) continue;
+        const index = projected.findIndex((record) => record.subjectId === grade.course.id && record.term === grade.term);
+        const record = { subjectId: grade.course.id, term: grade.term, score: grade.score };
+        if (index < 0) projected.push(record);
+        else projected[index] = record;
+      }
+      for (const row of rows) {
+        if (row.problem || row.kind !== "registration") continue;
+        row.warning = registrationWarning(row, projected);
+        row.attemptLabel = enrollmentEligibility(projected, row.course.id, row.term) === "retake" ? "再履修" : "初履修";
+      }
+      importResult = { documents, rows };
       renderImport();
-    } catch (err) {
-      importBody.innerHTML = `<h2 id="importTitle">読み取れませんでした</h2>
-        <p class="import-meta">${esc(err.message || String(err))}</p>${closeButton()}`;
+    } catch (error) {
+      if (importDialog.open) {
+        importBody.innerHTML = `<h2 id="importTitle">読み取れませんでした</h2>
+          <p class="import-meta">${esc(error.message || String(error))}</p>${closeButton()}`;
+      }
+    } finally {
+      importButton.disabled = false;
     }
   });
 
-  // 読み取り結果の表と「取り込む」ボタン
   function renderImport() {
-    const r = importResult;
-    if (!r.kind || !r.rows.length) {
-      importBody.innerHTML = `<h2 id="importTitle">取り込める内容が見つかりませんでした</h2>
-        <p class="import-meta">名城大学の「試験成績一覧表」または「履修登録確認通知書」の PDF を選んでください。</p>${closeButton()}`;
-      return;
-    }
-    const ok = r.rows.filter((x) => !x.problem).length;
-    const registration = r.kind === "registration";
-    const documentName = registration ? "履修登録確認通知書" : "試験成績一覧表";
-    const description = registration
-      ? `${r.timetableYear}年度の時間割と一致する講義を取り込みます。一致しない講義は、科目名が合えば科目と学期だけ（講義未定）取り込みます。同じ科目・学期の記録は置き換え、点数は保持します。`
-      : "選んだ科目の点数を反映します。同じ科目・学期の点数は上書きします。「履修中」は、履修記録がない場合に予定として追加します。";
+    const { documents, rows } = importResult;
+    const ok = rows.filter((row) => !row.problem && !row.warning).length;
+    const multiple = documents.length > 1;
+    const resultRows = documents.map((doc) => {
+      const detail = doc.error || [
+        doc.kind === "registration" ? "履修登録確認通知書" : "試験成績一覧表",
+        doc.year && `${doc.year}年度`, doc.issued && `発行日 ${doc.issued}`,
+        `${doc.rows.length}件`, doc.gradeNote,
+      ].filter(Boolean).join(" ／ ");
+      return `<p class="import-meta">${esc(doc.fileName)}　${esc(detail)}</p>`;
+    }).join("");
     importBody.innerHTML = `
-      <h2 id="importTitle">${documentName}の読み取り結果</h2>
-      <p class="import-meta">${r.year ? `${r.year}年度 ／ ` : ""}${r.grade >= 1 && r.grade <= 4 ? `${r.grade}年次 ／ ` : ""}${r.issued ? `発行日 ${esc(r.issued)} ／ ` : ""}${r.rows.length} 件のうち ${ok} 件を取り込めます</p>
-      ${r.gradeNote ? `<p class="import-meta">${esc(r.gradeNote)}</p>` : ""}
-      <p class="import-meta">${description}</p>
-      <div class="import-table-wrap"><table class="import-table">
-        <thead><tr><th></th><th>PDF の記載</th><th>このアプリの科目</th><th>学期</th><th>${registration ? "日時" : "結果"}</th></tr></thead>
-        <tbody>${r.rows
-          .map(
-            (x, i) => `<tr class="${x.problem ? "is-ng" : ""}">
-            <td><input type="checkbox" data-row="${i}" ${x.problem ? "disabled" : "checked"} aria-label="${esc(x.course?.name ?? x.pdfName)}を取り込む"></td>
-            <td>${esc(x.pdfName)}</td>
-            <td>${x.course ? esc(x.course.name) : "—"}</td>
-            ${timingCells(x, registration)}
-          </tr>`,
-          )
-          .join("")}</tbody>
-      </table></div>
+      <h2 id="importTitle">PDFの読み取り結果</h2>
+      <p class="import-meta">${documents.length}ファイル ／ ${rows.length}件のうち ${ok}件を選択中</p>
+      ${rows.length ? '<p class="import-meta">同じ科目・学期の記録は統合し、点数は発行日が新しい成績を優先します。発行日が同じ場合は選択順の後のPDFを優先します。「履修中」で点数は消しません。</p>' : ""}
+      <div class="import-table-wrap">
+        <div class="import-file-summary">${resultRows}</div>
+        ${rows.length ? `<table class="import-table">
+        <thead><tr><th></th>${multiple ? "<th>ファイル</th>" : ""}<th>PDF の記載</th><th>このアプリの科目</th><th>学期</th><th>結果・日時</th></tr></thead>
+        <tbody>${rows.map((row, index) => `<tr class="${row.problem || row.warning ? "is-ng" : ""}">
+            <td><input type="checkbox" data-row="${index}" ${row.problem ? "disabled" : row.warning ? "" : "checked"} aria-label="${esc(row.course?.name ?? row.pdfName)}を取り込む"></td>
+            ${multiple ? `<td>${esc(row.fileName)}</td>` : ""}
+            <td>${esc(row.pdfName)}</td>
+            <td>${row.course ? esc(row.course.name) : "—"}</td>
+            ${timingCells(row)}
+          </tr>`).join("")}</tbody></table>` : ""}
+      </div>
       <div class="import-actions">
         <button value="cancel">やめる</button>
         <button value="apply" class="primary" ${ok ? "" : "disabled"}>取り込む</button>
       </div>`;
+    const count = importBody.querySelector(".import-meta");
+    const apply = importBody.querySelector('button[value="apply"]');
+    importBody.onchange = () => {
+      const selected = importBody.querySelectorAll("input[data-row]:checked").length;
+      count.textContent = `${documents.length}ファイル ／ ${rows.length}件のうち ${selected}件を選択中`;
+      apply.disabled = !selected;
+    };
   }
 
-  // 通知書は講義、成績一覧表は点数を保存する。
   importBody.addEventListener("submit", async (e) => {
-    const r = importResult;
+    const result = importResult;
     importResult = null;
-    if (e.submitter?.value !== "apply" || !r) return;
+    if (e.submitter?.value !== "apply" || !result) return;
     const rows = [...importBody.querySelectorAll("input[data-row]:checked")]
-      .map((box) => r.rows[Number(box.dataset.row)])
+      .map((box) => result.rows[Number(box.dataset.row)])
       .filter((row) => row && !row.problem);
     if (!rows.length) return;
     importButton.disabled = true;
     try {
-      await save(r.kind, rows);
+      await save(rows);
     } catch (error) {
       notify(`取り込み中にエラーが発生しました：${error.message}`);
     } finally {
@@ -119,31 +179,56 @@ export function setupPdfImport({ refresh, notify }) {
     }
   });
 
-  // チェックした行を保存する。通知書は講義（点数は今のまま）、成績一覧表は点数（講義は今のまま）。
-  // 全部送り終わったら、ページを描き直して、何件取り込めたかを知らせる
-  async function save(kind, rows) {
-    const sends = [];
-    const enrollments = await Api.getEnrollments();
-    rows.forEach((x) => {
-      const id = x.course.id;
-      const same = enrollments.find((a) => a.subjectId === id && a.term === x.term);
-      if (kind === "registration") {
-        sends.push(Api.putEnrollment(id, x.term, {
-          score: same?.score ?? null,
-          lectureCode: x.noLecture ? (same?.lectureCode ?? null) : x.lectureCode,
-        }));
-      } else if (same) {
-        if (x.score != null) sends.push(Api.putEnrollment(id, x.term, {
-          score: x.score, lectureCode: same.lectureCode,
-        }));
-      } else {
-        sends.push(Api.putEnrollment(id, x.term, { score: x.score, lectureCode: null }));
+  // 同じ科目・学期を一度だけ保存し、過去の学期から順に処理する。
+  async function save(rows) {
+    let enrollments = await Api.getEnrollments();
+    const failures = [];
+    let savedCount = 0;
+    for (const group of groupRows(rows)) {
+      const { course, term } = group[0];
+      const same = enrollments.find((record) => record.subjectId === course.id && record.term === term);
+      const grade = newestGrade(group);
+      const notices = group.filter((row) => row.kind === "registration");
+      const notice = notices.at(-1);
+      const warning = notice ? registrationWarning(notice, enrollments) : "";
+      if (warning) failures.push(`${course.name}：${warning}`);
+      if (!grade && warning) continue;
+
+      const acceptedNotice = warning ? undefined : notice;
+      const linkedNotice = acceptedNotice && !acceptedNotice.noLecture ? acceptedNotice : undefined;
+      const noticeSchedule = acceptedNotice?.noLecture ? scheduleFromNotice(acceptedNotice) : linkedNotice ? null : same?.noticeSchedule ?? null;
+      const inferred = group.findLast((row) => row.kind === "grades" && row.lectureCode);
+      const score = grade?.score ?? same?.score ?? null;
+      const lectureCode = noticeSchedule ? null : linkedNotice?.lectureCode ?? same?.lectureCode ?? inferred?.lectureCode ?? null;
+      const lectureYear = noticeSchedule ? null : linkedNotice?.lectureYear ?? same?.lectureYear ?? inferred?.lectureYear ?? null;
+      try {
+        let saved;
+        try {
+          saved = await Api.putEnrollment(course.id, term, { score, lectureCode, lectureYear, noticeSchedule });
+        } catch (error) {
+          // 実際の登録通知書は重複があっても記載された時間割を保持する。
+          if (error.status === 409 && linkedNotice) {
+            saved = await Api.putEnrollment(course.id, term, {
+              score, lectureCode: null, lectureYear: null, noticeSchedule: scheduleFromNotice(linkedNotice),
+            });
+          } else {
+            if (error.status !== 409 || !grade || !lectureCode || (lectureCode === same?.lectureCode && lectureYear === same?.lectureYear)) throw error;
+            saved = await Api.putEnrollment(course.id, term, {
+              score, lectureCode: same?.lectureCode ?? null, lectureYear: same?.lectureYear ?? null,
+              noticeSchedule: same?.noticeSchedule ?? null,
+            });
+            failures.push(`${course.name}：履修記録を保存しましたが、${error.message}`);
+          }
+        }
+        enrollments = enrollments.filter((record) => record.subjectId !== course.id || record.term !== term);
+        enrollments.push(saved);
+        savedCount++;
+      } catch (error) {
+        failures.push(`${course.name}：${error.message}`);
       }
-    });
-    const results = await Promise.allSettled(sends);
-    const failed = results.filter((x) => x.status === "rejected");
+    }
     window.dispatchEvent(new Event("enrollments-changed"));
     await refresh();
-    notify(failed.length ? `保存できなかった科目があります：${failed[0].reason.message}` : `${results.length} 科目を取り込みました`);
+    notify(failures.length ? `${savedCount}科目を反映しました。確認が必要な記録 ${failures.length}件：${failures[0]}` : `${savedCount}科目を取り込みました`);
   }
 }

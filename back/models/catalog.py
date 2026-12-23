@@ -58,6 +58,7 @@ class CatalogLecture(db.Model):
         db.CheckConstraint("semester IN ('前期', '後期', '通年')"),
         db.CheckConstraint("class_name IN ('A', 'B', 'AB', '')"),
         db.CheckConstraint("biweekly IN ('A', 'B')"),
+        db.CheckConstraint("english_group BETWEEN 1 AND 4"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -68,6 +69,7 @@ class CatalogLecture(db.Model):
     semester = db.Column(db.String(2), nullable=False)
     class_name = db.Column(db.String(2), nullable=False)
     biweekly = db.Column(db.String(1))
+    english_group = db.Column(db.Integer)
     room = db.Column(db.Text)
     teacher = db.Column(db.Text)
     is_retake = db.Column(db.Boolean(create_constraint=True), nullable=False)
@@ -92,6 +94,7 @@ class Profile(db.Model):
         db.CheckConstraint("id = 1"),
         db.CheckConstraint(f"course_type IN {COURSE_TYPES}"),
         db.CheckConstraint("class_name IN ('A', 'B')"),
+        db.CheckConstraint("english_group BETWEEN 1 AND 4"),
         db.CheckConstraint(f"plan_until IN {TERMS}"),
     )
 
@@ -99,6 +102,7 @@ class Profile(db.Model):
     entrance = db.Column(db.Integer, nullable=False)
     course_type = db.Column(db.String(8), nullable=False)
     class_name = db.Column(db.String(1))
+    english_group = db.Column(db.Integer)
     plan_until = db.Column(db.String(2), nullable=False)
 
 
@@ -114,3 +118,16 @@ class Enrollment(db.Model):
     term = db.Column(db.String(2), primary_key=True)
     score = db.Column(db.Integer)
     lecture_id = db.Column(db.Integer)
+
+
+class EnrollmentNotice(db.Model):
+    """履修登録確認通知書に記載された、個別の履修記録の時間割。"""
+    __tablename__ = "enrollment_notices"
+    __table_args__ = (
+        db.ForeignKeyConstraint(["subject_id", "term"], ["enrollments.subject_id", "enrollments.term"],
+                                ondelete="CASCADE", onupdate="CASCADE"),
+    )
+
+    subject_id = db.Column(db.Integer, primary_key=True)
+    term = db.Column(db.String(2), primary_key=True)
+    schedule = db.Column(db.JSON(none_as_null=True), nullable=False)

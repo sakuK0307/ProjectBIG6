@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import aliased
 
 from back.db import db
-from back.models.catalog import TERMS, CatalogCredit, CatalogLecture, CatalogLectureTime, CatalogSubject, Enrollment
+from back.models.catalog import TERMS, CatalogCredit, CatalogLecture, CatalogLectureTime, CatalogSubject, Enrollment, EnrollmentNotice
 
 from .catalog_api import latest_lecture_year
 from .profile_api import current_profile
@@ -38,7 +38,7 @@ def course_subject_ids():
     )
 
 
-def enrollment_data(subject_id, term, score, lecture_code):
+def enrollment_data(subject_id, term, score, lecture_code, lecture_year, notice_schedule=None):
     if score is None:
         status = "planned"
     else:
@@ -48,6 +48,8 @@ def enrollment_data(subject_id, term, score, lecture_code):
         "term": term,
         "score": score,
         "lectureCode": lecture_code,
+        "lectureYear": lecture_year,
+        "noticeSchedule": notice_schedule,
         "status": status,
     }
 
@@ -74,39 +76,84 @@ def registration_subject(subject_id_text, term):
     return subject_id, None
 
 
-def resolve_lecture(body, subject_id, term):
+def resolve_lecture(body, subject_id, term, current_lecture_id=None):
     code = body.get("lectureCode")
     valid_code = code is None or (isinstance(code, str) and bool(code))
     if "lectureCode" not in body or not valid_code:
         return None, (jsonify(error="lectureCode は講義コードの文字列または null を指定してください"), 400)
+    year = body.get("lectureYear")
     if code is None:
+        if year is not None:
+            return None, (jsonify(error="講義未定の場合は lectureYear も null を指定してください"), 400)
         return None, None
+    if "lectureYear" in body and (type(year) is not int or not 1 <= year <= 9999):
+        return None, (jsonify(error="lectureYear は時間割の年度を指定してください"), 400)
 
+    # 年度を指定しない従来の点数訂正では、保存済みの講義を維持する。
+    current = db.session.get(CatalogLecture, current_lecture_id) if current_lecture_id is not None else None
+    if year is None and current is not None and current.code == code:
+        year = current.year
     lecture = db.session.scalar(
         select(CatalogLecture).where(
             CatalogLecture.code == code,
-            CatalogLecture.year == latest_lecture_year(),
+            CatalogLecture.year == (year if year is not None else latest_lecture_year()),
         )
     )
     if lecture is None:
-        return None, (jsonify(error="最新の時間割年度に指定された講義がありません"), 400)
+        return None, (jsonify(error="指定された時間割年度に講義がありません"), 400)
     if lecture.subject_id != subject_id:
         return None, (jsonify(error="指定された講義はこの科目の講義ではありません"), 400)
     # 再履修では、講義の対象学年と異なる年次に履修できる。
     if lecture.semester not in (f"{term[1]}期", "通年"):
         return None, (jsonify(error="指定された講義の開講期と履修学期が一致しません"), 400)
-    return lecture.id, None
+    return lecture, None
+
+
+def notice_schedule(body, lecture_id, existing=None):
+    value = body.get("noticeSchedule", existing if lecture_id is None else None)
+    if value is None:
+        return None, None
+    if lecture_id is not None or not isinstance(value, dict) or set(value) != {"code", "year", "slots"}:
+        return None, (jsonify(error="通知書の時間割情報が不正です"), 400)
+    code, year, slots = value["code"], value["year"], value["slots"]
+    if not isinstance(code, str) or not code.isascii() or not code.isdecimal() or len(code) != 6:
+        return None, (jsonify(error="通知書の講義番号は6桁の数字を指定してください"), 400)
+    if type(year) is not int or not 1 <= year <= 9999 or not isinstance(slots, list) or len(slots) > 49:
+        return None, (jsonify(error="通知書の年度または時間枠が不正です"), 400)
+    seen = set()
+    validated = []
+    for slot in slots:
+        if not isinstance(slot, dict) or set(slot) != {"day", "period"}:
+            return None, (jsonify(error="曜日と時限を指定してください"), 400)
+        day, period = slot["day"], slot["period"]
+        if day not in ("月", "火", "水", "木", "金", "土", "日") or type(period) is not int or not 1 <= period <= 7:
+            return None, (jsonify(error="通知書の曜日または時限が不正です"), 400)
+        if (day, period) not in seen:
+            validated.append({"day": day, "period": period})
+            seen.add((day, period))
+    return {"code": code, "year": year, "slots": validated}, None
+
+
+def save_notice(subject_id, term, schedule):
+    if schedule is None:
+        db.session.execute(delete(EnrollmentNotice).where(EnrollmentNotice.subject_id == subject_id, EnrollmentNotice.term == term))
+    else:
+        statement = insert(EnrollmentNotice).values(subject_id=subject_id, term=term, schedule=schedule)
+        db.session.execute(statement.on_conflict_do_update(index_elements=[EnrollmentNotice.subject_id, EnrollmentNotice.term],
+                                                            set_={"schedule": schedule}))
 
 
 def valid_draft_snapshot(value):
     if value is None:
         return True
-    if not isinstance(value, dict) or set(value) != {"score", "lectureCode"}:
+    if not isinstance(value, dict) or not {"score", "lectureCode"} <= value.keys() or set(value) - {"score", "lectureCode", "lectureYear"}:
         return False
     score, code = value["score"], value["lectureCode"]
     valid_score = score is None or (type(score) is int and 0 <= score <= 100)
     valid_code = code is None or (isinstance(code, str) and bool(code))
-    return valid_score and valid_code
+    year = value.get("lectureYear")
+    valid_year = "lectureYear" not in value or (year is None if code is None else type(year) is int and 1 <= year <= 9999)
+    return valid_score and valid_code and valid_year
 
 
 def schedule_conflict(subject_id, term, lecture_id):
@@ -136,12 +183,26 @@ def schedule_conflict(subject_id, term, lecture_id):
         )
         .limit(1)
     ).first()
-    if conflict is None:
-        return None
-    name, code, day, existing_start, candidate_start = conflict
-    period = max(existing_start, candidate_start)
-    db.session.rollback()
-    return jsonify(error=f"{name}（{code}）と{day}曜{period}限が重複しています"), 409
+    if conflict is not None:
+        name, code, day, existing_start, candidate_start = conflict
+        period = max(existing_start, candidate_start)
+        db.session.rollback()
+        return jsonify(error=f"{name}（{code}）と{day}曜{period}限が重複しています"), 409
+
+    # 通知書由来の実際の時間割とも、新しい講義候補の重複を確認する。
+    times = db.session.scalars(select(CatalogLectureTime).where(CatalogLectureTime.lecture_id == lecture_id)).all()
+    notices = db.session.execute(
+        select(EnrollmentNotice.schedule, CatalogSubject.name)
+        .join(CatalogSubject, CatalogSubject.id == EnrollmentNotice.subject_id)
+        .where(EnrollmentNotice.term == term, EnrollmentNotice.subject_id != subject_id,
+               EnrollmentNotice.subject_id.in_(course_subject_ids()))
+    )
+    for schedule, name in notices:
+        for slot in schedule["slots"]:
+            if any(t.weekday == slot["day"] and t.period_from <= slot["period"] <= t.period_to for t in times):
+                db.session.rollback()
+                return jsonify(error=f"{name}（通知書）と{slot['day']}曜{slot['period']}限が重複しています"), 409
+    return None
 
 
 @enrollment_api.get("/enrollments")
@@ -151,16 +212,17 @@ def get_enrollments():
         return jsonify(error="term は 1前〜4後 の学期を指定してください"), 400
 
     query = (
-        select(Enrollment, CatalogLecture.code)
+        select(Enrollment, CatalogLecture.code, CatalogLecture.year, EnrollmentNotice.schedule)
         .outerjoin(CatalogLecture, CatalogLecture.id == Enrollment.lecture_id)
+        .outerjoin(EnrollmentNotice, (EnrollmentNotice.subject_id == Enrollment.subject_id) & (EnrollmentNotice.term == Enrollment.term))
         .where(Enrollment.subject_id.in_(course_subject_ids()))
         .order_by(Enrollment.subject_id, Enrollment.term)
     )
     if term is not None:
         query = query.where(Enrollment.term == term)
     response = jsonify([
-        enrollment_data(record.subject_id, record.term, record.score, code)
-        for record, code in db.session.execute(query)
+        enrollment_data(record.subject_id, record.term, record.score, code, year, notice)
+        for record, code, year, notice in db.session.execute(query)
     ])
     response.cache_control.no_store = True
     return response
@@ -180,11 +242,15 @@ def put_enrollment(subject_id_text, term):
     valid_score = score is None or (type(score) is int and 0 <= score <= 100)
     if "score" not in body or not valid_score:
         return jsonify(error="score は 0〜100 の整数または null を指定してください"), 400
-    lecture_id, error = resolve_lecture(body, subject_id, term)
+    current = db.session.get(Enrollment, (subject_id, term))
+    lecture, error = resolve_lecture(body, subject_id, term, current.lecture_id if current is not None else None)
     if error is not None:
         return error
-
-    current = db.session.get(Enrollment, (subject_id, term))
+    lecture_id = lecture.id if lecture is not None else None
+    current_notice = db.session.get(EnrollmentNotice, (subject_id, term))
+    notice, error = notice_schedule(body, lecture_id, current_notice.schedule if current_notice is not None else None)
+    if error is not None:
+        return error
     if current is None or current.lecture_id != lecture_id:
         error = schedule_conflict(subject_id, term, lecture_id)
         if error is not None:
@@ -196,8 +262,10 @@ def put_enrollment(subject_id_text, term):
         index_elements=[Enrollment.subject_id, Enrollment.term], set_=values
     )
     db.session.execute(statement)
+    save_notice(subject_id, term, notice)
+    result = enrollment_data(subject_id, term, score, body["lectureCode"], lecture.year if lecture is not None else None, notice)
     db.session.commit()
-    return jsonify(enrollment_data(subject_id, term, score, body["lectureCode"]))
+    return jsonify(result)
 
 
 @enrollment_api.post("/enrollments/<subject_id_text>/<term>/move")
@@ -213,12 +281,16 @@ def move_enrollment(subject_id_text, term):
     target = body.get("to")
     if target not in TERMS or target == term:
         return jsonify(error="to は現在と異なる 1前〜4後 の学期を指定してください"), 400
-    lecture_id, error = resolve_lecture(body, subject_id, target)
+    lecture, error = resolve_lecture(body, subject_id, target)
     if error is not None:
         return error
+    lecture_id = lecture.id if lecture is not None else None
 
     if db.session.get(Enrollment, (subject_id, term)) is None:
         return jsonify(error="移動元の履修記録がありません"), 404
+    notice, error = notice_schedule(body, lecture_id)
+    if error is not None:
+        return error
     error = schedule_conflict(subject_id, target, lecture_id)
     if error is not None:
         return error
@@ -237,13 +309,15 @@ def move_enrollment(subject_id_text, term):
         score = db.session.execute(
             select(Enrollment.score).where(Enrollment.subject_id == subject_id, Enrollment.term == target)
         ).scalar_one()
+        save_notice(subject_id, target, notice)
+        result = enrollment_data(subject_id, target, score, body["lectureCode"], lecture.year if lecture is not None else None, notice)
         db.session.commit()
     except IntegrityError as error:
         db.session.rollback()
         if getattr(error.orig, "sqlite_errorcode", None) == SQLITE_CONSTRAINT_PRIMARYKEY:
             return jsonify(error="移動先に同じ科目の履修記録があります"), 409
         raise
-    return jsonify(enrollment_data(subject_id, target, score, body["lectureCode"]))
+    return jsonify(result)
 
 
 @enrollment_api.patch("/enrollments/draft/<term>")
@@ -281,26 +355,31 @@ def change_draft(term):
 
         key = (Enrollment.subject_id == subject_id, Enrollment.term == term)
         current = db.session.execute(
-            select(Enrollment, CatalogLecture.code)
+            select(Enrollment, CatalogLecture.code, CatalogLecture.year)
             .outerjoin(CatalogLecture, CatalogLecture.id == Enrollment.lecture_id)
             .where(*key)
         ).one_or_none()
-        actual = None if current is None else {"score": current[0].score, "lectureCode": current[1]}
-        if actual != before:
+        if db.session.get(EnrollmentNotice, (subject_id, term)) is not None:
+            db.session.rollback()
+            return jsonify(error="通知書から取り込んだ時間割は履修リストから変更してください"), 409
+        actual = None if current is None else {"score": current[0].score, "lectureCode": current[1], "lectureYear": current[2]}
+        expected = actual if before is None or "lectureYear" in before or actual is None else {key: actual[key] for key in ("score", "lectureCode")}
+        if expected != before:
             db.session.rollback()
             return jsonify(error="履修記録が更新されています。時間割を確認してください。"), 409
 
         if after == before:
             if after is not None:
-                results.append(enrollment_data(subject_id, term, after["score"], after["lectureCode"]))
+                results.append(enrollment_data(subject_id, term, after["score"], after["lectureCode"], current[2]))
             continue
         if after is None:
             statement = delete(Enrollment).where(*key)
         else:
-            lecture_id, error = resolve_lecture(after, subject_id, term)
+            lecture, error = resolve_lecture(after, subject_id, term, current[0].lecture_id if current is not None else None)
             if error is not None:
                 db.session.rollback()
                 return error
+            lecture_id = lecture.id if lecture is not None else None
             if lecture_id is not None and (current is None or current[0].lecture_id != lecture_id):
                 changed_lectures.append((subject_id, lecture_id))
             values = {"score": after["score"], "lecture_id": lecture_id}
@@ -315,7 +394,7 @@ def change_draft(term):
             db.session.rollback()
             return jsonify(error="履修記録が更新されています。時間割を確認してください。"), 409
         if after is not None:
-            results.append(enrollment_data(subject_id, term, after["score"], after["lectureCode"]))
+            results.append(enrollment_data(subject_id, term, after["score"], after["lectureCode"], lecture.year if lecture is not None else None))
 
     # 置き換えやUndoは全件を反映した状態で重複を確認する。
     for subject_id, lecture_id in changed_lectures:
@@ -352,7 +431,9 @@ def delete_enrollment(subject_id_text, term):
             Enrollment.lecture_id.in_(select(CatalogLecture.id).where(CatalogLecture.code == draft_code))
             if draft_code else Enrollment.lecture_id.is_(None)
         )
-        statement = statement.where(Enrollment.score.is_(None), matching_lecture)
+        statement = statement.where(Enrollment.score.is_(None), matching_lecture,
+            ~select(EnrollmentNotice.subject_id).where(EnrollmentNotice.subject_id == Enrollment.subject_id,
+                                                      EnrollmentNotice.term == Enrollment.term).exists())
 
     result = db.session.execute(statement)
     if draft_code is not None and result.rowcount == 0:

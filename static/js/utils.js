@@ -78,6 +78,50 @@ export function writePagePreference(name, value) {
     // 保存が使えないブラウザでも、画面内の切り替えは続ける。
   }
 }
+export const lectureKey = (year, code) => code == null ? null : `${year}:${code}`;
+
+export const SYLLABUS_SEARCH_URL = "https://gkmsyllabus.meijo-u.ac.jp/camweb/slbssrch.do";
+
+export function syllabusUrl(year, code) {
+  if (!Number.isInteger(year) || year < 1900 || year > 9999 || !/^\d{6}$/.test(String(code))) return null;
+  // 公開シラバスの詳細ページで使われるパラメータ。前期・後期とも同じ指定で参照できる。
+  const url = new URL("slbssbdr.do", SYLLABUS_SEARCH_URL);
+  url.search = new URLSearchParams({
+    "value(crclumcd)": "",
+    "value(kougicd)": String(code),
+    "value(risyunen)": String(year),
+    "value(semekikn)": "1",
+  }).toString();
+  return url.href;
+}
+
+export const ENGLISH_GROUP_LABELS = ["", "①", "②", "③", "④"];
+
+export function lectureMatchesProfile(lecture, profile) {
+  return (!profile.className || !lecture.className || lecture.className.includes(profile.className)) &&
+    (!profile.englishGroup || !lecture.englishGroup || lecture.englishGroup === profile.englishGroup);
+}
+
+// 履修予定の講義候補を絞り、同じ時間枠なら講義番号が未決定でも表示できる。
+export function inferPlannedLecture(lectures, profile, enrollments, subjectId, term) {
+  const eligibility = enrollmentEligibility(enrollments, subjectId, term);
+  if (eligibility === "earned" || eligibility === "pending" || !lectures.length) return null;
+  const academicYear = profile.entrance + Number(term[0]) - 1;
+  const year = lectures.some((lecture) => lecture.year === academicYear) ? academicYear : Math.max(...lectures.map((lecture) => lecture.year));
+  const candidates = lectures.filter((lecture) => lecture.subjectId === subjectId && lecture.year === year &&
+    lecture.terms.some(([grade, half]) => grade <= term[0] && half === term[1]) &&
+    (!lecture.isRetake || eligibility === "retake") && lectureMatchesProfile(lecture, profile));
+  if (!candidates.length) return null;
+  const first = candidates[0];
+  const slots = lectureSlots(first);
+  const signature = (lecture) => JSON.stringify([lecture.biweekly ?? null, lectureSlots(lecture).map(({ day, period }) => `${day}:${period}`).sort()]);
+  if (!candidates.every((lecture) => signature(lecture) === signature(first))) return null;
+  const classKnown = !first.className || first.className === "AB" || Boolean(profile.className);
+  const groupKnown = !first.englishGroup || Boolean(profile.englishGroup);
+  const lecture = candidates.length === 1 && classKnown && groupKnown ? first : null;
+  return { lecture, slots, year, biweekly: first.biweekly };
+}
+
 // 講義のコマを [{ day, period }] の並びにする。
 // /api/lectures は、1 つの曜日なら weekday・periods、複数の曜日なら slots: [{ weekday, periods }] で返す。
 // PDF から読んだ行は、もとから slots: [{ day, period }] の形。

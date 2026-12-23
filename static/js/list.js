@@ -1,12 +1,12 @@
 // 履修リスト画面の動き（一覧の表示と入力・再履修）。
 // 履修は「科目×学期」の 1 回ずつ読み書きする（docs/作る予定のAPI.md）。
-// 新しく入れる回は開講未定。既知の開講情報と時間割の下書きは表示だけ行う。
+// 学期・クラスから講義が一つに決まる場合は自動的に紐づける。
 // 並び：道具 → はじめに → 一覧の部品 → 描く → 操作 → PDF → 最初に描く
 
 import { Api } from "./api.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
 import {
-  cleanScore, enrollmentEligibility, esc, lectureSlots, PASS, TERM_LABEL, TERMS, termIndex, timetableDraftKey,
+  cleanScore, ENGLISH_GROUP_LABELS, enrollmentEligibility, esc, inferPlannedLecture, lectureKey, lectureMatchesProfile, lectureSlots, PASS, SYLLABUS_SEARCH_URL, syllabusUrl, TERM_LABEL, TERMS, termIndex, timetableDraftKey,
 } from "./utils.js";
 
 // ==== このページだけの道具 ====
@@ -55,8 +55,13 @@ const attemptStatus = (a) => {
 // 科目は GET /api/subjects（今のコースの科目だけが、整数の科目 ID で来る）
 const list = $("sheetBody");
 const courseSearch = $("courseSearch");
+const yearFilters = $("yearFilters");
+const syllabusDialog = $("syllabusDialog");
+const syllabusTitle = $("syllabusTitle");
+const syllabusChoices = $("syllabusChoices");
+let selectedYear = "";
 const state = { subjects: [], enrollments: [] };
-const timetableInfo = Promise.all([Api.getProfile(), Api.getLectures()]).catch(() => null);
+const timetableInfo = Promise.all([Api.getProfile(), Api.getLectures({ year: "all" })]).catch(() => null);
 try {
   [state.subjects, state.enrollments] = await Promise.all([Api.getSubjects(), Api.getEnrollments()]);
 } catch (e) {
@@ -67,9 +72,13 @@ try {
 const byId = new Map(state.subjects.map((c) => [c.id, c]));
 const lecturesByCode = new Map();
 const draftsBySubject = new Map();
+let timetableProfile;
+let lectureCatalog = [];
 
 function showTimetableInfo(profile, lectures) {
-  for (const lecture of lectures) lecturesByCode.set(lecture.code, lecture);
+  timetableProfile = profile;
+  lectureCatalog = lectures;
+  for (const lecture of lectures) lecturesByCode.set(lectureKey(lecture.year, lecture.code), lecture);
   let saved;
   try {
     saved = JSON.parse(localStorage.getItem(timetableDraftKey(profile)));
@@ -81,7 +90,8 @@ function showTimetableInfo(profile, lectures) {
   for (const term of TERMS) {
     if (!Array.isArray(saved?.[term])) continue;
     for (const code of new Set(saved[term])) {
-      const lecture = lecturesByCode.get(code);
+      const legacy = typeof code === "string" && !code.includes(":") ? lectures.filter((entry) => entry.code === code) : [];
+      const lecture = lecturesByCode.get(code) ?? (legacy.length === 1 ? legacy[0] : undefined);
       if (!lecture || !byId.has(lecture.subjectId)) continue;
       if (!draftsBySubject.has(lecture.subjectId)) draftsBySubject.set(lecture.subjectId, []);
       draftsBySubject.get(lecture.subjectId).push({ term, lecture });
@@ -111,13 +121,107 @@ function tagsHtml(c) {
 
 function lectureDetails(lecture) {
   const slots = lectureSlots(lecture).map(({ day, period }) => `${day}曜${period}限`).join("・");
-  return [slots, lecture.biweekly && `隔週${lecture.biweekly}`, lecture.className && `${lecture.className}クラス`, lecture.teacher].filter(Boolean).join(" ／ ");
+  return [`${lecture.year}年度`, slots, lecture.biweekly && `隔週${lecture.biweekly}`, lecture.className && `${lecture.className}クラス`, lecture.englishGroup && `英語${ENGLISH_GROUP_LABELS[lecture.englishGroup]}`, lecture.teacher].filter(Boolean).join(" ／ ");
+}
+
+function syllabusOptions(course) {
+  const choices = new Map();
+  const add = (lecture, term) => {
+    const url = syllabusUrl(lecture.year, lecture.code);
+    if (!url) return;
+    const key = lectureKey(lecture.year, lecture.code);
+    if (!choices.has(key)) choices.set(key, { lecture, term, url });
+  };
+  const attempts = attemptsOf(course.id);
+  const offered = lectureCatalog.filter((lecture) => lecture.subjectId === course.id);
+  const addCandidates = (term, preferredYear, eligibility = "first") => {
+    const applicable = offered.filter((lecture) => (!term || lecture.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) &&
+      (!lecture.isRetake || eligibility === "retake"));
+    if (!applicable.length) return;
+    const year = applicable.some((lecture) => lecture.year === preferredYear) ? preferredYear : Math.max(...applicable.map((lecture) => lecture.year));
+    const sameYear = applicable.filter((lecture) => lecture.year === year);
+    const preferred = timetableProfile ? sameYear.filter((lecture) => lectureMatchesProfile(lecture, timetableProfile)) : sameYear;
+    for (const lecture of preferred.length ? preferred : sameYear) add(lecture, term);
+  };
+  for (const attempt of attempts) {
+    const notice = attempt.noticeSchedule;
+    const year = notice?.year ?? attempt.lectureYear;
+    const code = notice?.code ?? attempt.lectureCode;
+    const known = lecturesByCode.get(lectureKey(year, code));
+    if (syllabusUrl(year, code)) {
+      // 通知書の講義も、実際の年度と講義番号で参照する。
+      add(known?.subjectId === course.id ? known : { year, code, slots: notice?.slots ?? [] }, attempt.term);
+    } else {
+      const academicYear = timetableProfile ? timetableProfile.entrance + Number(attempt.term[0]) - 1 : undefined;
+      addCandidates(attempt.term, academicYear, enrollmentEligibility(state.enrollments, course.id, attempt.term));
+    }
+  }
+  for (const draft of draftsBySubject.get(course.id) ?? []) add(draft.lecture, draft.term);
+  if (!choices.size && offered.length) addCandidates(course.stdTerm, undefined);
+  return [...choices.values()];
+}
+
+function renderSyllabusChoices(course, choices) {
+  syllabusTitle.textContent = `${course.name}のシラバス`;
+  syllabusChoices.replaceChildren();
+  if (!choices.length) {
+    const status = document.createElement("p");
+    status.textContent = "講義番号が見つかりませんでした。大学のシラバス検索で科目名を検索してください。";
+    syllabusChoices.appendChild(status);
+  }
+  for (const { lecture, term, url } of choices) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    const label = document.createElement("strong");
+    label.textContent = `${lecture.year}年度・${lecture.code}${term ? `（${TERM_LABEL(term)}）` : ""}`;
+    const details = document.createElement("small");
+    details.textContent = lectureDetails(lecture);
+    link.append(label, details);
+    syllabusChoices.appendChild(link);
+  }
+  const search = document.createElement("a");
+  search.className = "syllabus-search";
+  search.href = SYLLABUS_SEARCH_URL;
+  search.target = "_blank";
+  search.rel = "noopener noreferrer";
+  search.textContent = "大学のシラバス検索を開く";
+  syllabusChoices.appendChild(search);
+}
+
+async function openSyllabus(course) {
+  let choices = syllabusOptions(course);
+  if (timetableProfile && choices.length === 1) {
+    window.open(choices[0].url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  // 講義情報の取得前に押されたときも、ブラウザのポップアップ制限に頼らず選べるようにする。
+  syllabusTitle.textContent = `${course.name}のシラバス`;
+  syllabusChoices.textContent = "講義情報を確認しています…";
+  syllabusDialog.showModal();
+  if (!timetableProfile) {
+    const data = await timetableInfo;
+    if (!syllabusDialog.open) return;
+    if (data && !timetableProfile) showTimetableInfo(...data);
+    choices = syllabusOptions(course);
+  }
+  renderSyllabusChoices(course, choices);
 }
 
 function timetableTags(c, attempts) {
-  const saved = attempts.flatMap(({ lectureCode, term }) => {
-    const lecture = lecturesByCode.get(lectureCode);
-    if (lecture?.subjectId !== c.id) return [];
+  const saved = attempts.flatMap(({ lectureCode, lectureYear, noticeSchedule, term, score }) => {
+    if (noticeSchedule) {
+      const lecture = lecturesByCode.get(lectureKey(noticeSchedule.year, noticeSchedule.code));
+      const teacher = lecture?.subjectId === c.id ? lecture.teacher : null;
+      return [`${TERM_LABEL(term)}：${lectureDetails({ ...noticeSchedule, teacher })}`];
+    }
+    const lecture = lecturesByCode.get(lectureKey(lectureYear, lectureCode));
+    if (lecture?.subjectId !== c.id) {
+      if (score != null || lectureCode || !timetableProfile) return [];
+      const inferred = inferPlannedLecture(lectureCatalog, timetableProfile, state.enrollments, c.id, term);
+      return inferred?.slots.length ? [`${TERM_LABEL(term)}：${lectureDetails(inferred)} ／ 講義候補`] : [];
+    }
     const details = lectureDetails(lecture);
     return details ? [`${TERM_LABEL(term)}：${details}`] : [];
   });
@@ -157,7 +261,7 @@ function rowHtml(c) {
 
   return `<div class="course ${s.status.key}" data-id="${c.id}">
     <div class="course-main">
-      <span class="name">${esc(c.name)}</span>
+      <button type="button" class="name syllabus-name" data-syllabus="${c.id}" title="シラバスを開く">${esc(c.name)}</button>
       <div class="tags">${tagsHtml(c)}${timetableTags(c, mine)}</div>
     </div>
     <div class="course-input">
@@ -177,8 +281,75 @@ function fillSelects(row) {
   });
 }
 
-// 検索用に文字をそろえる（全角・半角と大文字・小文字の違いをなくす）
-const searchText = (value) => value.normalize("NFKC").toLowerCase();
+// 科目名は表記揺れをそろえて部分一致、学年や区分は意味の一致で検索する。
+const searchText = (value) => value.normalize("NFKC").toLowerCase()
+  .replace(/[ァ-ヶ]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0x60))
+  .replace(/・/g, "");
+
+const numberReadings = new Map([
+  ["一", 1], ["いち", 1], ["二", 2], ["に", 2], ["三", 3], ["さん", 3],
+  ["四", 4], ["よ", 4], ["よん", 4], ["し", 4], ["五", 5], ["ご", 5],
+  ["六", 6], ["ろく", 6], ["七", 7], ["なな", 7], ["しち", 7],
+  ["八", 8], ["はち", 8], ["九", 9], ["きゅう", 9], ["十", 10], ["じゅう", 10],
+]);
+const readNumber = (value) => /^\d+$/.test(value) ? Number(value) : numberReadings.get(value);
+const semesterReadings = new Map([
+  ["前", "前"], ["前期", "前"], ["ぜんき", "前"],
+  ["後", "後"], ["後期", "後"], ["こうき", "後"],
+]);
+const kindReadings = new Map([
+  ["必修", "必修"], ["ひっしゅう", "必修"], ["必修科目", "必修"], ["ひっしゅうかもく", "必修"],
+  ["選必", "選必"], ["せんひつ", "選必"], ["選択必修", "選必"], ["せんたくひっしゅう", "選必"],
+  ["選択必修科目", "選必"], ["せんたくひっしゅうかもく", "選必"],
+  ["選択", "選択"], ["せんたく", "選択"], ["選択科目", "選択"], ["せんたくかもく", "選択"],
+  ["自由", "自由"], ["じゆう", "自由"], ["自由科目", "自由"], ["じゆうかもく", "自由"],
+]);
+const programReadings = new Map([
+  ["ぴーしー", "pc"], ["ふぃじかるこんぴゅーてぃんぐ", "pc"],
+  ["でぃーいー", "de"], ["でーたえんじにありんぐ", "de"],
+  ["えいちえむ", "hm"], ["ひゅーまんめでぃあ", "hm"],
+  ["えぬえす", "ns"], ["ねっとわーくしすてむ", "ns"],
+]);
+
+function searchCondition(term) {
+  const yearMatch = term.match(/^(.+?)(?:年次|ねんじ|年生|ねんせい|年|ねん)(.*)$/);
+  const shortTerm = !yearMatch && term.match(/^(.+?)(前期|後期|ぜんき|こうき|前|後)$/);
+  const academic = yearMatch || shortTerm;
+  if (academic) {
+    const year = readNumber(academic[1]);
+    const half = semesterReadings.get(academic[2]);
+    if (year !== undefined && (!academic[2] || half)) {
+      return (course) => Number(course.stdTerm?.[0]) === year && (!half || course.stdTerm[1] === half);
+    }
+  }
+  if (semesterReadings.has(term)) return (course) => course.stdTerm?.[1] === semesterReadings.get(term);
+  if (kindReadings.has(term)) return (course) => course.kind === kindReadings.get(term);
+  const units = term.match(/^(.+?)(?:単位|たんい)$/);
+  if (units && readNumber(units[1]) !== undefined) return (course) => course.credits === readNumber(units[1]);
+  const program = term.match(/^(.+?)([◎○※必])?$/);
+  const programId = programReadings.get(program[1]) ?? program[1];
+  if (["pc", "de", "hm", "ns"].includes(programId)) {
+    return (course) => {
+      const mark = course.marks[programId.toUpperCase()];
+      return Boolean(mark) && (!program[2] || mark === program[2]);
+    };
+  }
+  // 科目名末尾のⅠ・Ⅱなどは数字と同じ扱いにし、ⅠでⅡやⅢが出ないようにする。
+  const courseNumber = (value) => {
+    const match = value.match(/^(.*[^\x00-\x7f])(iv|iii|ii|i|v|[1-5])$/);
+    if (!match) return null;
+    const numbers = { i: 1, ii: 2, iii: 3, iv: 4, v: 5 };
+    return { name: match[1], number: numbers[match[2]] ?? Number(match[2]) };
+  };
+  const numbered = courseNumber(term);
+  if (numbered) {
+    return (course) => {
+      const name = courseNumber(searchText(course.name));
+      return name?.number === numbered.number && name.name.includes(numbered.name);
+    };
+  }
+  return (course, fields) => fields.some((field) => field.includes(term));
+}
 
 // 一覧の見出し：科目の部門。/api/subjects は部門を返さないので、系から決める
 // （系が無いのは総合基礎部門、「専門他」は他学部、それ以外の系は専門教育部門。scripts/data/course.json の dept と同じ分け方）
@@ -188,8 +359,8 @@ const headingOf = (course) => {
 };
 
 // 科目が検索語にすべて当てはまるか（科目名・部門・系・区分・標準学期・プログラム指定と、「2単位」のような単位数で探す）
-function matchesSearch(course, terms) {
-  if (!terms.length) return true;
+function matchesSearch(course, conditions) {
+  if (!conditions.length) return true;
   const marks = Object.entries(course.marks)
     .filter(([, mark]) => mark)
     .map(([program, mark]) => program + mark);
@@ -198,17 +369,15 @@ function matchesSearch(course, terms) {
     course.kind === "選必" ? "選択必修" : "",
     course.stdTerm, course.stdTerm && TERM_LABEL(course.stdTerm), ...marks,
   ].filter(Boolean).map(searchText);
-  return terms.every((term) => /^\d+単位$/.test(term)
-    ? term === `${course.credits}単位`
-    : fields.some((field) => field.includes(term)));
+  return conditions.every((condition) => condition(course, fields));
 }
 
 // 一覧全体を描く（検索語で絞り込み、部門ごとに見出しを付けて並べる。見出しの順は科目の並び順のまま）
 function renderList() {
-  const terms = searchText(courseSearch.value).split(/\s+/).filter(Boolean);
+  const conditions = searchText(courseSearch.value).split(/\s+/).filter(Boolean).map(searchCondition);
   const groups = new Map();
   for (const c of state.subjects) {
-    if (!matchesSearch(c, terms)) continue;
+    if ((selectedYear && c.stdTerm?.[0] !== selectedYear) || !matchesSearch(c, conditions)) continue;
     const heading = headingOf(c);
     if (!groups.has(heading)) groups.set(heading, []);
     groups.get(heading).push(c);
@@ -240,7 +409,22 @@ function updateRow(id) {
 }
 
 // ==== 操作 ====
+list.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-syllabus]");
+  if (!button) return;
+  const course = byId.get(Number(button.dataset.syllabus));
+  if (course) openSyllabus(course);
+});
 courseSearch.addEventListener("input", renderList);
+yearFilters.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-year]");
+  if (!button) return;
+  selectedYear = button.dataset.year;
+  for (const option of yearFilters.querySelectorAll("button[data-year]")) {
+    option.setAttribute("aria-pressed", String(option === button));
+  }
+  renderList();
+});
 
 // 履修が変わったことを知らせる（メニューの卒業要件カード requirements-card.js が受け取って描き直す）
 const enrollmentsChanged = () => window.dispatchEvent(new Event("enrollments-changed"));
@@ -256,7 +440,7 @@ function updateHistoryButtons() {
   redoButton.disabled = saving || !redoStack.length;
 }
 
-async function apply(id, before, after, onSuccess) {
+async function apply(id, before, after, onSuccess, infer = false) {
   if (saving) {
     updateRow(id);
     return false;
@@ -268,23 +452,41 @@ async function apply(id, before, after, onSuccess) {
     state.enrollments = await Api.getEnrollments();
     const records = attemptsOf(id);
     const current = before && records.find((entry) => entry.term === before.term);
-    if ((before && (!current || current.score !== before.score || current.lectureCode !== before.lectureCode))
+    if ((before && (!current || current.score !== before.score || current.lectureCode !== before.lectureCode || current.lectureYear !== before.lectureYear || JSON.stringify(current.noticeSchedule ?? null) !== JSON.stringify(before.noticeSchedule ?? null)))
         || (after && after.term !== before?.term && records.some((entry) => entry.term === after.term))) {
       showToast("履修記録が変更されています。現在の記録を確認してください。");
       return false;
     }
 
     let updated;
-    if (before && after && before.term !== after.term) {
-      updated = await Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode });
-    } else if (after) {
-      updated = await Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode });
+    if (after) {
+      let automatic = false;
+      if (infer && after.score == null && !after.lectureCode && !after.noticeSchedule) {
+        const context = await timetableInfo;
+        const candidate = context && inferPlannedLecture(context[1], context[0], state.enrollments, id, after.term)?.lecture;
+        if (candidate) {
+          after = { ...after, lectureCode: candidate.code, lectureYear: candidate.year };
+          automatic = true;
+        }
+      }
+      const save = () => before && before.term !== after.term
+        ? Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null })
+        : Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null });
+      try {
+        updated = await save();
+      } catch (error) {
+        // 自動選択が他の授業と重なる場合も、履修リストの予定は保持する。
+        if (!automatic || error.status !== 409) throw error;
+        after = { ...after, lectureCode: null, lectureYear: null };
+        updated = await save();
+        showToast(`履修予定を追加しました。${error.message}`);
+      }
     } else {
       await Api.deleteEnrollment(id, before.term);
     }
     state.enrollments = state.enrollments.filter((entry) => entry.subjectId !== id || entry.term !== before?.term);
     if (updated) state.enrollments.push(updated);
-    onSuccess();
+    onSuccess(updated ?? null);
     enrollmentsChanged();
     return true;
   } catch (e) {
@@ -297,15 +499,15 @@ async function apply(id, before, after, onSuccess) {
   }
 }
 
-function editRecord(id, before, after) {
-  return apply(id, before, after, () => {
-    undoStack.push({ id, before, after });
+function editRecord(id, before, after, infer = false) {
+  return apply(id, before, after, (saved) => {
+    undoStack.push({ id, before, after: saved });
     redoStack.length = 0;
-  });
+  }, infer);
 }
 
 function addPlanned(id, term) {
-  return editRecord(id, null, { term, score: null, lectureCode: null });
+  return editRecord(id, null, { term, score: null, lectureCode: null, lectureYear: null }, true);
 }
 
 function replay(from, to, reverse) {
@@ -348,7 +550,7 @@ list.addEventListener("change", (e) => {
       // 「未登録」に戻した：その回を消す
       if (a) editRecord(id, a, null);
     } else if (!a) {
-      // 新しく予定を入れた：講義はまだ決めない（時間割の「クラス未定」で選んでもらう）
+      // 新しい履修予定は、クラス・学期から講義を絞り込む。
       addPlanned(id, term);
     } else if (a.score != null && a.score < PASS && termIndex(term) > termIndex(a.term)) {
       e.target.value = a.term;
@@ -361,7 +563,7 @@ list.addEventListener("change", (e) => {
     } else {
       // 学期を変えた：前の学期の講義は新しい学期では使えないので、講義は決まっていない状態に戻す
       // （移す先にもう同じ科目の回があれば 409）
-      editRecord(id, a, { ...a, term, lectureCode: null });
+      editRecord(id, a, { ...a, term, lectureCode: null, lectureYear: null, noticeSchedule: null }, a.score == null);
     }
   } else if (e.target.classList.contains("score")) {
     if (!a) return;

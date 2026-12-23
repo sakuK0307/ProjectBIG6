@@ -70,6 +70,9 @@ def get_subjects():
 
 @catalog_api.get("/lectures")
 def get_lectures():
+    year = request.args.get("year")
+    if year not in (None, "all") and (not year.isascii() or not year.isdecimal() or len(year) > 4 or not 1 <= int(year) <= 9999):
+        return jsonify(error="year は西暦4桁以内の年度または all を指定してください"), 400
     term = request.args.get("term")
     if term is not None and term not in TERMS:
         return jsonify(error="term は 1前〜4後 の学期を指定してください"), 400
@@ -91,9 +94,10 @@ def get_lectures():
         .join(CatalogSubject, CatalogSubject.id == CatalogLecture.subject_id)
         .join(course_credits, course_credits.c.subject_id == CatalogLecture.subject_id)
         .outerjoin(CatalogLectureTime, CatalogLectureTime.lecture_id == CatalogLecture.id)
-        .where(CatalogLecture.year == latest_lecture_year())
         .order_by(CatalogLecture.id)
     )
+    if year != "all":
+        query = query.where(CatalogLecture.year == (int(year) if year is not None else latest_lecture_year()))
     if term is not None:
         grade, half = term
         query = query.where(
@@ -114,6 +118,7 @@ def get_lectures():
 
         halves = ("前", "後") if lecture.semester == "通年" else (lecture.semester[0],)
         result = {
+            "year": lecture.year,
             "code": lecture.code,
             "subjectId": lecture.subject_id,
             "subjectName": subject_name,
@@ -123,6 +128,7 @@ def get_lectures():
             "weekday": None,
             "periods": [],
             "className": lecture.class_name,
+            "englishGroup": lecture.english_group,
             "room": lecture.room,
             "teacher": lecture.teacher,
             "biweekly": lecture.biweekly,

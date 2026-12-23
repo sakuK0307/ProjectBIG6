@@ -2,8 +2,8 @@ import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
 import {
-  COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots,
-  readPagePreference, timetableDraftKey, writePagePreference,
+  COURSE_TYPES, ENGLISH_GROUP_LABELS, PASS, TERMS, TERM_LABEL, enrollmentEligibility, inferPlannedLecture, lectureKey, lectureMatchesProfile, lectureSlots,
+  readPagePreference, syllabusUrl, timetableDraftKey, writePagePreference,
 } from "../js/utils.js";
 import { loadRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
@@ -34,6 +34,8 @@ if (timetable) {
   const status = document.getElementById("timetable-status");
   const annualCredits = document.getElementById("draft-annual-credits");
   const courses = new Map();
+  const catalogYears = new Set();
+  let lectureCatalog = [];
   const candidatesBySlot = new Map();
   const savedBySlot = new Map();
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
@@ -41,6 +43,7 @@ if (timetable) {
   const cells = new Map();
   let profile;
   let creditsBySubject;
+  let subjectsById;
   let rules;
   let enrollments = [];
   let draftBySlot;
@@ -126,11 +129,12 @@ if (timetable) {
   }
 
   function recordSnapshot(record) {
-    return record ? { score: record.score, lectureCode: record.lectureCode } : null;
+    return record ? { score: record.score, lectureCode: record.lectureCode, lectureYear: record.lectureYear,
+      ...(record.noticeSchedule ? { noticeSchedule: record.noticeSchedule } : {}) } : null;
   }
 
   function sameRecord(a, b) {
-    return a === b || Boolean(a && b && a.score === b.score && a.lectureCode === b.lectureCode);
+    return a === b || Boolean(a && b && a.score === b.score && a.lectureCode === b.lectureCode && a.lectureYear === b.lectureYear && JSON.stringify(a.noticeSchedule ?? null) === JSON.stringify(b.noticeSchedule ?? null));
   }
 
   function weeksOverlap(a, b) {
@@ -151,10 +155,20 @@ if (timetable) {
     return true;
   }
 
+  function academicYear(term) {
+    return profile.entrance + Number(term[0]) - 1;
+  }
+
+  function catalogYearFor(term) {
+    const year = academicYear(term);
+    return catalogYears.has(year) ? year : Math.max(...catalogYears);
+  }
+
   function canDraft(course, term) {
     if (!course?.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) return false;
     const record = enrollmentFor(term, course.subjectId);
-    if (record?.lectureCode && ![...drafts.get(term).values()].includes(record.lectureCode)) return false;
+    if (record?.noticeSchedule) return false;
+    if (record?.lectureCode && ![...drafts.get(term).values()].includes(lectureKey(record.lectureYear, record.lectureCode))) return false;
     const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
     return (record || (eligibility !== "earned" && eligibility !== "pending"))
       && (!course.isRetake || eligibility === "retake");
@@ -166,8 +180,8 @@ if (timetable) {
   }
 
   function restoreSavedDrafts() {
-    for (const { term, subjectId, score, lectureCode } of enrollments) {
-      const course = courses.get(lectureCode);
+    for (const { term, subjectId, score, lectureCode, lectureYear } of enrollments) {
+      const course = courses.get(lectureKey(lectureYear, lectureCode));
       if (score == null && course?.subjectId === subjectId) placeDraft(drafts.get(term), course);
     }
   }
@@ -188,7 +202,9 @@ if (timetable) {
     for (const [term, draft] of drafts) {
       if (!Array.isArray(saved?.[term])) continue;
       for (const id of saved[term]) {
-        const course = courses.get(id);
+        // 旧保存形式は、講義コードが全年度で一意の場合だけ復元する。
+        const legacy = typeof id === "string" && !id.includes(":") ? [...courses.values()].filter((course) => course.code === id) : [];
+        const course = courses.get(id) ?? (legacy.length === 1 ? legacy[0] : undefined);
         if (!course || restoredSubjects.has(course.subjectId) || !canDraft(course, term)) continue;
         if (placeDraft(draft, course)) restoredSubjects.add(course.subjectId);
       }
@@ -205,7 +221,9 @@ if (timetable) {
         const record = enrollmentFor(term, course.subjectId);
         const before = enrollmentFor(term, course.subjectId, previousEnrollments);
         const scoreChanged = record?.score != null && record.score !== before?.score;
-        const lectureChanged = record?.lectureCode !== before?.lectureCode && record?.lectureCode !== id;
+        const recordKey = lectureKey(record?.lectureYear, record?.lectureCode);
+        const beforeKey = lectureKey(before?.lectureYear, before?.lectureCode);
+        const lectureChanged = recordKey !== beforeKey && recordKey !== id;
         return scoreChanged || lectureChanged;
       };
       // 成績取込で置き換わった下書きを、Undoで復活させない。
@@ -253,9 +271,9 @@ if (timetable) {
     // 講義変更前の履修記録も保存し、Undoで開講未定の予定を元に戻せるようにする。
     const changes = historyEntry?.changes ?? changedSubjects.map((subjectId) => {
       const record = recordSnapshot(enrollmentFor(term, subjectId));
-      const lectureCode = after.get(subjectId) ?? null;
-      const nextRecord = lectureCode == null && record?.score == null
-        ? null : { score: record?.score ?? null, lectureCode };
+      const course = courses.get(after.get(subjectId));
+      const nextRecord = !course && record?.score == null
+        ? null : { score: record?.score ?? null, lectureCode: course?.code ?? null, lectureYear: course?.year ?? null };
       return { subjectId, before: record, after: nextRecord };
     });
     setFiltersDisabled(true);
@@ -334,19 +352,33 @@ if (timetable) {
 
     // 保存済みの履修記録は、クラスの候補フィルターに関係なく開講コードの時間枠に出す。
     for (const entry of enrollments) {
-      if (entry.term !== term || !entry.lectureCode) continue;
-      const course = courses.get(entry.lectureCode);
+      if (entry.term !== term) continue;
+      const notice = entry.noticeSchedule;
+      let course = notice ? {
+        id: `notice:${entry.subjectId}:${term}`, subjectId: entry.subjectId,
+        name: subjectsById.get(entry.subjectId)?.name ?? notice.code, year: notice.year,
+        schedules: notice.slots.filter((slot) => cells.has(slotKey(slot))),
+      } : courses.get(lectureKey(entry.lectureYear, entry.lectureCode));
+      if (!course && !notice && entry.lectureCode == null && entry.score == null) {
+        const inferred = inferPlannedLecture(lectureCatalog, profile, enrollments, entry.subjectId, term);
+        if (inferred?.slots.length) {
+          course = { id: `inferred:${entry.subjectId}:${term}`, subjectId: entry.subjectId,
+            name: subjectsById.get(entry.subjectId)?.name ?? "", year: inferred.year,
+            schedules: inferred.slots.filter((slot) => cells.has(slotKey(slot))), biweekly: inferred.biweekly, inferred: true };
+        }
+      }
       if (!course || course.subjectId !== entry.subjectId) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
         if (!savedBySlot.has(key)) savedBySlot.set(key, []);
-        savedBySlot.get(key).push({ course, label: enrollmentLabels[entry.status] });
+        savedBySlot.get(key).push({ course, label: course.inferred ? "履修予定・講義候補" : enrollmentLabels[entry.status] });
       }
     }
 
+    const catalogYear = catalogYearFor(term);
     for (const course of courses.values()) {
-      if (!canDraft(course, term)) continue;
-      if (className && course.className && !course.className.includes(className)) continue;
+      if (course.year !== catalogYear || !canDraft(course, term)) continue;
+      if (!lectureMatchesProfile(course, profile)) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
         if (!candidatesBySlot.has(key)) candidatesBySlot.set(key, []);
@@ -359,9 +391,9 @@ if (timetable) {
       const saved = savedBySlot.get(key) ?? [];
       const label = slotLabel(cell.dataset);
       cell.disabled = !current.length && !(candidatesBySlot.get(key) ?? []).some((candidate) =>
-        saved.every(({ course }) => !weeksOverlap(candidate, course)));
+        saved.every(({ course }) => !weeksOverlap(candidate, course) || (course.inferred && course.subjectId === candidate.subjectId)));
       const names = saved.map(({ course, label }) => {
-        const detail = [course.biweekly && `隔週${course.biweekly}`, label].filter(Boolean).join("・");
+        const detail = [course.year !== academicYear(term) && `${course.year}年度`, course.biweekly && `隔週${course.biweekly}`, label].filter(Boolean).join("・");
         return detail ? `${course.name}（${detail}）` : course.name;
       });
       for (const course of current) {
@@ -376,7 +408,8 @@ if (timetable) {
       cell.setAttribute("aria-label", `${label} ${description}`);
     }
     status.textContent = candidatesBySlot.size || savedBySlot.size || draftBySlot.size
-      ? "" : "この学期の時間割に表示できる講義はありません。";
+      ? (Number.isFinite(catalogYear) && catalogYear !== academicYear(term) ? `${academicYear(term)}年度の時間割がないため、${catalogYear}年度の講義を候補に表示しています。` : "")
+      : "この学期の時間割に表示できる講義はありません。";
     renderAnnualCredits(Number(term[0]));
   }
 
@@ -388,20 +421,27 @@ if (timetable) {
 
   async function loadTimetable() {
     try {
-      const [lectures, input] = await Promise.all([Api.getLectures(), judgmentInput]);
+      const [lectures, input] = await Promise.all([Api.getLectures({ year: "all" }), judgmentInput]);
       profile = input.profile;
       profileStatus.textContent = `${profile.entrance}年度入学・${COURSE_TYPES[profile.courseType]}`;
       enrollments = input.enrollments;
       creditsBySubject = new Map(input.subjects.map(({ id, credits }) => [id, credits]));
+      subjectsById = new Map(input.subjects.map((subject) => [subject.id, subject]));
       rules = input.rules;
+      lectureCatalog = lectures;
       for (const lecture of lectures) {
+        catalogYears.add(lecture.year);
         const schedules = lectureSlots(lecture).filter((slot) => cells.has(slotKey(slot)));
         if (schedules.length) {
-          courses.set(lecture.code, {
-            id: lecture.code,
+          const id = lectureKey(lecture.year, lecture.code);
+          courses.set(id, {
+            id,
+            code: lecture.code,
+            year: lecture.year,
             name: lecture.subjectName,
             subjectId: lecture.subjectId,
             className: lecture.className,
+            englishGroup: lecture.englishGroup,
             teacher: lecture.teacher,
             credits: lecture.credits,
             terms: lecture.terms,
@@ -561,9 +601,9 @@ if (timetable) {
       const button = document.createElement("button");
       const registered = current.includes(course);
       const previousId = choices.get(course.subjectId);
-      const duplicate = !previousId && subjects.has(course.subjectId);
+      const duplicate = subjects.has(course.subjectId) && !current.some((entry) => entry.subjectId === course.subjectId);
       const replaced = replacedCourses(course, key);
-      const overlaps = (other) => other.id !== previousId && !replaced.includes(other) && weeksOverlap(course, other);
+      const overlaps = (other) => other.id !== previousId && !replaced.includes(other) && !(other.inferred && other.subjectId === course.subjectId) && weeksOverlap(course, other);
       const conflicts = replaced.length > 1 || course.schedules.some((schedule) => {
         const key = slotKey(schedule);
         return draftCoursesAt(draftBySlot, key).some(overlaps) || (savedBySlot.get(key) ?? []).some(({ course }) => overlaps(course));
@@ -581,7 +621,7 @@ if (timetable) {
       const classLabel = { A: "Aクラス", B: "Bクラス", AB: "A・B共通" }[course.className];
       const eligibility = enrollmentEligibility(enrollments, course.subjectId, termSelect.value);
       const attemptLabel = eligibility === "retake" ? "再履修" : course.terms.includes(termSelect.value) ? "" : "上級年次で初履修";
-      credits.textContent = [`${course.credits}単位`, course.id, classLabel, course.biweekly && `隔週${course.biweekly}`, course.teacher, attemptLabel].filter(Boolean).join("・");
+      credits.textContent = [`${course.credits}単位`, `${course.year}年度`, course.code, classLabel, course.englishGroup && `英語${ENGLISH_GROUP_LABELS[course.englishGroup]}`, course.biweekly && `隔週${course.biweekly}`, course.teacher, attemptLabel].filter(Boolean).join("・");
       button.append(name, credits);
 
       if (registered || button.disabled) {
@@ -591,6 +631,17 @@ if (timetable) {
         button.appendChild(status);
       }
       item.appendChild(button);
+      const url = syllabusUrl(course.year, course.code);
+      if (url) {
+        const link = document.createElement("a");
+        link.className = "course-syllabus-link";
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "シラバス";
+        link.setAttribute("aria-label", `${course.name}のシラバスを開く`);
+        item.appendChild(link);
+      }
       options.appendChild(item);
     }
 
