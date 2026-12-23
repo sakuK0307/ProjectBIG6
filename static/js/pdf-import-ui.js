@@ -23,6 +23,10 @@ function registrationWarning(row, enrollments) {
   return "";
 }
 
+function scheduleFromNotice(row) {
+  return { code: row.lectureCode, year: row.lectureYear, slots: row.slots };
+}
+
 function newestGrade(rows) {
   const grades = rows.filter((row) => row.kind === "grades");
   return grades.findLast((row) => row.score != null) ?? grades.at(-1);
@@ -44,7 +48,7 @@ export function setupPdfImport({ refresh, notify }) {
       return `<td>${term}</td><td>${esc(result)}</td>`;
     }
     const slots = row.slots.map(({ day, period }) => `${day}曜${period}限`).join("・");
-    const timing = row.noLecture ? "講義未定" : slots || "時間割枠外";
+    const timing = slots ? `${slots}${row.noLecture ? "（通知書）" : ""}` : "時間割枠外";
     return `<td>${term}</td><td>${esc(row.problem || row.warning || `${row.attemptLabel}・${timing}`)}</td>`;
   }
 
@@ -190,22 +194,31 @@ export function setupPdfImport({ refresh, notify }) {
       if (warning) failures.push(`${course.name}：${warning}`);
       if (!grade && warning) continue;
 
-      const linkedNotice = warning ? undefined : notices.findLast((row) => !row.noLecture && !registrationWarning(row, enrollments));
+      const acceptedNotice = warning ? undefined : notice;
+      const linkedNotice = acceptedNotice && !acceptedNotice.noLecture ? acceptedNotice : undefined;
+      const noticeSchedule = acceptedNotice?.noLecture ? scheduleFromNotice(acceptedNotice) : linkedNotice ? null : same?.noticeSchedule ?? null;
       const inferred = group.findLast((row) => row.kind === "grades" && row.lectureCode);
       const score = grade?.score ?? same?.score ?? null;
-      const lectureCode = linkedNotice?.lectureCode ?? same?.lectureCode ?? inferred?.lectureCode ?? null;
-      const lectureYear = linkedNotice?.lectureYear ?? same?.lectureYear ?? inferred?.lectureYear ?? null;
+      const lectureCode = noticeSchedule ? null : linkedNotice?.lectureCode ?? same?.lectureCode ?? inferred?.lectureCode ?? null;
+      const lectureYear = noticeSchedule ? null : linkedNotice?.lectureYear ?? same?.lectureYear ?? inferred?.lectureYear ?? null;
       try {
         let saved;
         try {
-          saved = await Api.putEnrollment(course.id, term, { score, lectureCode, lectureYear });
+          saved = await Api.putEnrollment(course.id, term, { score, lectureCode, lectureYear, noticeSchedule });
         } catch (error) {
-          // 講義が重複している場合も、成績PDFの点数は既存の開講情報を維持して保存する。
-          if (error.status !== 409 || !grade || !lectureCode || (lectureCode === same?.lectureCode && lectureYear === same?.lectureYear)) throw error;
-          saved = await Api.putEnrollment(course.id, term, {
-            score, lectureCode: same?.lectureCode ?? null, lectureYear: same?.lectureYear ?? null,
-          });
-          failures.push(`${course.name}：履修記録を保存しましたが、${error.message}`);
+          // 実際の登録通知書は重複があっても記載された時間割を保持する。
+          if (error.status === 409 && linkedNotice) {
+            saved = await Api.putEnrollment(course.id, term, {
+              score, lectureCode: null, lectureYear: null, noticeSchedule: scheduleFromNotice(linkedNotice),
+            });
+          } else {
+            if (error.status !== 409 || !grade || !lectureCode || (lectureCode === same?.lectureCode && lectureYear === same?.lectureYear)) throw error;
+            saved = await Api.putEnrollment(course.id, term, {
+              score, lectureCode: same?.lectureCode ?? null, lectureYear: same?.lectureYear ?? null,
+              noticeSchedule: same?.noticeSchedule ?? null,
+            });
+            failures.push(`${course.name}：履修記録を保存しましたが、${error.message}`);
+          }
         }
         enrollments = enrollments.filter((record) => record.subjectId !== course.id || record.term !== term);
         enrollments.push(saved);

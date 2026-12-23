@@ -116,7 +116,8 @@ function lectureDetails(lecture) {
 }
 
 function timetableTags(c, attempts) {
-  const saved = attempts.flatMap(({ lectureCode, lectureYear, term }) => {
+  const saved = attempts.flatMap(({ lectureCode, lectureYear, noticeSchedule, term }) => {
+    if (noticeSchedule) return [`${TERM_LABEL(term)}：${lectureDetails(noticeSchedule)} ／ 通知書`];
     const lecture = lecturesByCode.get(lectureKey(lectureYear, lectureCode));
     if (lecture?.subjectId !== c.id) return [];
     const details = lectureDetails(lecture);
@@ -269,7 +270,7 @@ async function apply(id, before, after, onSuccess) {
     state.enrollments = await Api.getEnrollments();
     const records = attemptsOf(id);
     const current = before && records.find((entry) => entry.term === before.term);
-    if ((before && (!current || current.score !== before.score || current.lectureCode !== before.lectureCode || current.lectureYear !== before.lectureYear))
+    if ((before && (!current || current.score !== before.score || current.lectureCode !== before.lectureCode || current.lectureYear !== before.lectureYear || JSON.stringify(current.noticeSchedule ?? null) !== JSON.stringify(before.noticeSchedule ?? null)))
         || (after && after.term !== before?.term && records.some((entry) => entry.term === after.term))) {
       showToast("履修記録が変更されています。現在の記録を確認してください。");
       return false;
@@ -277,9 +278,9 @@ async function apply(id, before, after, onSuccess) {
 
     let updated;
     if (before && after && before.term !== after.term) {
-      updated = await Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode, lectureYear: after.lectureYear });
+      updated = await Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null });
     } else if (after) {
-      updated = await Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode, lectureYear: after.lectureYear });
+      updated = await Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null });
     } else {
       await Api.deleteEnrollment(id, before.term);
     }
@@ -362,7 +363,7 @@ list.addEventListener("change", (e) => {
     } else {
       // 学期を変えた：前の学期の講義は新しい学期では使えないので、講義は決まっていない状態に戻す
       // （移す先にもう同じ科目の回があれば 409）
-      editRecord(id, a, { ...a, term, lectureCode: null, lectureYear: null });
+      editRecord(id, a, { ...a, term, lectureCode: null, lectureYear: null, noticeSchedule: null });
     }
   } else if (e.target.classList.contains("score")) {
     if (!a) return;

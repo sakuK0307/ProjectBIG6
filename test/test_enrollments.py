@@ -290,6 +290,33 @@ class EnrollmentApiTest(unittest.TestCase):
         undo = [{**changes[0], "before": after, "after": before}]
         self.assertEqual(self.client.patch(url, json={"changes": undo}).json[0]["lectureYear"], historical_year)
 
+    def test_notice_schedule_is_retained_without_official_catalog(self):
+        notice = {"code": "641101", "year": 2024, "slots": [{"day": "水", "period": 3}]}
+        url = f"/api/enrollments/{self.subject_id}/1前"
+        response = self.client.put(url, json={"score": 80, "lectureCode": None, "lectureYear": None, "noticeSchedule": notice})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["noticeSchedule"], notice)
+        self.assertEqual(self.client.get("/api/enrollments").json, [response.json])
+        corrected = self.save(self.subject_id, "1前", 85)
+        self.assertEqual(corrected["noticeSchedule"], notice)
+        self.assertEqual(self.client.get("/api/lectures", query_string={"year": 2024}).json, [])
+
+        # 通知書の実績は保持するが、新規の講義候補との重複は防ぐ。
+        other = next(row for row in self.client.get("/api/lectures").json if row["code"] == "641208")
+        other_url = f"/api/enrollments/{other['subjectId']}/1前"
+        self.assertEqual(self.client.put(other_url, json={"score": None, "lectureCode": other["code"]}).status_code, 409)
+        second = {**notice, "code": other["code"]}
+        self.assertEqual(self.client.put(other_url, json={"score": None, "lectureCode": None, "noticeSchedule": second}).status_code, 200)
+        self.assertEqual(len(self.client.get("/api/enrollments").json), 2)
+        self.assertEqual(self.client.delete(other_url).status_code, 204)
+        moved = self.client.post(url + "/move", json={"to": "1後", "lectureCode": None, "noticeSchedule": None})
+        self.assertEqual(moved.status_code, 200, moved.json)
+        self.assertIsNone(moved.json["noticeSchedule"])
+        restored = self.client.post(f"/api/enrollments/{self.subject_id}/1後/move", json={"to": "1前", "lectureCode": None, "noticeSchedule": notice})
+        self.assertEqual(restored.json["noticeSchedule"], notice)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(self.client.get("/api/enrollments").json, [])
+
     def test_concurrent_conflicting_registrations(self):
         with TemporaryDirectory() as directory:
             app = Flask(__name__)

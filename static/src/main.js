@@ -42,6 +42,7 @@ if (timetable) {
   const cells = new Map();
   let profile;
   let creditsBySubject;
+  let subjectsById;
   let rules;
   let enrollments = [];
   let draftBySlot;
@@ -127,11 +128,12 @@ if (timetable) {
   }
 
   function recordSnapshot(record) {
-    return record ? { score: record.score, lectureCode: record.lectureCode, lectureYear: record.lectureYear } : null;
+    return record ? { score: record.score, lectureCode: record.lectureCode, lectureYear: record.lectureYear,
+      ...(record.noticeSchedule ? { noticeSchedule: record.noticeSchedule } : {}) } : null;
   }
 
   function sameRecord(a, b) {
-    return a === b || Boolean(a && b && a.score === b.score && a.lectureCode === b.lectureCode && a.lectureYear === b.lectureYear);
+    return a === b || Boolean(a && b && a.score === b.score && a.lectureCode === b.lectureCode && a.lectureYear === b.lectureYear && JSON.stringify(a.noticeSchedule ?? null) === JSON.stringify(b.noticeSchedule ?? null));
   }
 
   function weeksOverlap(a, b) {
@@ -164,6 +166,7 @@ if (timetable) {
   function canDraft(course, term) {
     if (!course?.terms.some(([grade, half]) => grade <= term[0] && half === term[1])) return false;
     const record = enrollmentFor(term, course.subjectId);
+    if (record?.noticeSchedule) return false;
     if (record?.lectureCode && ![...drafts.get(term).values()].includes(lectureKey(record.lectureYear, record.lectureCode))) return false;
     const eligibility = enrollmentEligibility(enrollments, course.subjectId, term);
     return (record || (eligibility !== "earned" && eligibility !== "pending"))
@@ -348,8 +351,13 @@ if (timetable) {
 
     // 保存済みの履修記録は、クラスの候補フィルターに関係なく開講コードの時間枠に出す。
     for (const entry of enrollments) {
-      if (entry.term !== term || !entry.lectureCode) continue;
-      const course = courses.get(lectureKey(entry.lectureYear, entry.lectureCode));
+      if (entry.term !== term) continue;
+      const notice = entry.noticeSchedule;
+      const course = notice ? {
+        id: `notice:${entry.subjectId}:${term}`, subjectId: entry.subjectId,
+        name: subjectsById.get(entry.subjectId)?.name ?? notice.code, year: notice.year,
+        schedules: notice.slots.filter((slot) => cells.has(slotKey(slot))),
+      } : courses.get(lectureKey(entry.lectureYear, entry.lectureCode));
       if (!course || course.subjectId !== entry.subjectId) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
@@ -409,6 +417,7 @@ if (timetable) {
       profileStatus.textContent = `${profile.entrance}年度入学・${COURSE_TYPES[profile.courseType]}`;
       enrollments = input.enrollments;
       creditsBySubject = new Map(input.subjects.map(({ id, credits }) => [id, credits]));
+      subjectsById = new Map(input.subjects.map((subject) => [subject.id, subject]));
       rules = input.rules;
       for (const lecture of lectures) {
         catalogYears.add(lecture.year);

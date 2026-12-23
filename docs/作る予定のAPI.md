@@ -242,6 +242,8 @@ APIの `id`、`subjectId`、パスの `{subjectId}` には `subjects.id` の整�
 
 サーバーは記録の学期と講義を1回の更新で変更し、`200 OK` と移動後の履修レコードを返します。移動先に同じ科目の履修があれば `409 Conflict` を返し、両方の履修記録がそのまま残ります。移動元と移動先が同じ学期なら `400 Bad Request` を返します。
 
+履修登録確認通知書に記載された講義がカタログと一致しない場合は、`lectureCode` と `lectureYear` を `null` にして、`noticeSchedule` に実際の講義番号・年度・曜日時限を保存できます。例：`{"code":"641101","year":2024,"slots":[{"day":"水","period":3}]}`。開講時間がない科目は `slots` が空配列です。通知書情報は履修記録に紐づき、一般の講義一覧には追加されません。点数訂正時は保持し、履修リストから学期を移す場合は解除します。
+
 ### `PATCH /api/enrollments/draft/{term}`
 
 時間割の登録・変更・削除・Undo・Redoで使用します。変更する科目ごとに、変更前と変更後の履修記録を送ります。`null` は履修記録なし、`{"score": null, "lectureCode": null, "lectureYear": null}` は開講未定の履修予定を表します。開講確定済みの記録は `lectureYear` を含めて変更前後を照合します。

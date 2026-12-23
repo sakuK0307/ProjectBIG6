@@ -218,7 +218,7 @@ function parseFailedGrades(rawText, find, grade, year) {
 }
 
 // 履修登録確認通知書の行を読む。講義番号で /api/lectures の講義を探し、
-// 科目名・開講期・曜日と時限が一致する行は講義ごと、合わなくても科目名で科目が決まる行は講義未定で取り込む
+// 科目名・開講期・曜日と時限が一致する行はカタログに紐づける。合わない行は通知書の情報を保持する。
 function parseRegistration(rawText, courses, year, grade, { lectures, timetableYear }) {
   const subjects = new Map(courses.map((course) => [course.id, course]));
   const byCode = new Map(lectures.map((lecture) => [String(lecture.code), lecture]));
@@ -280,7 +280,7 @@ function parseRegistration(rawText, courses, year, grade, { lectures, timetableY
   }
 
   // 曜日・時限がそろってから判定する。時間割と一致すれば講義ごと、
-  // 一致しなくても科目名が 1 科目に決まれば科目と学期だけ（講義未定）で取り込む
+  // 一致しなくても科目名が1科目に決まれば、通知書の講義番号と時間枠を保存する。
   const byAttempt = new Map();
   for (const row of rows) {
     const { lecture, namedCourses } = row;

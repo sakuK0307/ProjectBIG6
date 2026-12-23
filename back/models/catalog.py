@@ -114,3 +114,16 @@ class Enrollment(db.Model):
     term = db.Column(db.String(2), primary_key=True)
     score = db.Column(db.Integer)
     lecture_id = db.Column(db.Integer)
+
+
+class EnrollmentNotice(db.Model):
+    """履修登録確認通知書に記載された、個別の履修記録の時間割。"""
+    __tablename__ = "enrollment_notices"
+    __table_args__ = (
+        db.ForeignKeyConstraint(["subject_id", "term"], ["enrollments.subject_id", "enrollments.term"],
+                                ondelete="CASCADE", onupdate="CASCADE"),
+    )
+
+    subject_id = db.Column(db.Integer, primary_key=True)
+    term = db.Column(db.String(2), primary_key=True)
+    schedule = db.Column(db.JSON(none_as_null=True), nullable=False)
