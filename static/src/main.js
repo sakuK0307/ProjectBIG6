@@ -5,7 +5,7 @@ import {
   COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureSlots,
   readPagePreference, timetableDraftKey, writePagePreference,
 } from "../js/utils.js";
-import { loadRequirements, updateDraftRequirements, updateSavedRequirements } from "./graduation-requirements.js";
+import { loadRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
 const timetable = document.getElementById("timetable");
 
@@ -125,8 +125,27 @@ if (timetable) {
     return new Map([...draft.values()].map((id) => [courses.get(id).subjectId, id]));
   }
 
+  function recordSnapshot(record) {
+    return record ? { score: record.score, lectureCode: record.lectureCode } : null;
+  }
+
+  function sameRecord(a, b) {
+    return a === b || Boolean(a && b && a.score === b.score && a.lectureCode === b.lectureCode);
+  }
+
+  function weeksOverlap(a, b) {
+    return !a.biweekly || !b.biweekly || a.biweekly === b.biweekly;
+  }
+
+  function draftCoursesAt(draft, key) {
+    const ids = new Set([draft.get(`${key}:A`), draft.get(`${key}:B`)]);
+    return [...ids].filter(Boolean).map((id) => courses.get(id));
+  }
+
   function placeDraft(draft, course) {
-    const keys = course.schedules.map(slotKey);
+    // 毎週の講義は両方の週を使い、隔週の講義は指定された週だけを使う。
+    const weeks = course.biweekly ? [course.biweekly] : ["A", "B"];
+    const keys = course.schedules.flatMap((slot) => weeks.map((week) => `${slotKey(slot)}:${week}`));
     if (keys.some((key) => draft.has(key))) return false;
     for (const key of keys) draft.set(key, course.id);
     return true;
@@ -176,14 +195,6 @@ if (timetable) {
     }
   }
 
-  function refreshDraftRequirements() {
-    updateDraftRequirements([...drafts].flatMap(([term, draft]) =>
-      [...choicesBySubject(draft).keys()]
-        .filter((subjectId) => enrollmentFor(term, subjectId)?.score == null)
-        .map((subjectId) => ({ term, subjectId, score: null })),
-    ));
-  }
-
   function discardUnavailableDrafts(previousEnrollments) {
     let changed = false;
     for (const [term, draft] of drafts) {
@@ -226,7 +237,7 @@ if (timetable) {
     }
   }
 
-  async function applyDraftChange(next, { historySource, removePlans = false, removeSubjectIds = [] } = {}) {
+  async function applyDraftChange(next, { historySource } = {}) {
     if (termSelect.disabled) return;
     const term = termSelect.value;
     const previous = draftBySlot;
@@ -237,82 +248,74 @@ if (timetable) {
     if (!changedSubjects.length) return;
 
     const history = historyByTerm.get(term);
+    const historyEntry = historySource && history[historySource].at(-1);
     const previousEnrollments = enrollments;
-    const applied = new Map(before);
-    const createdSubjectIds = [];
-    let savedCount = 0;
-    let failure;
+    // 講義変更前の履修記録も保存し、Undoで開講未定の予定を元に戻せるようにする。
+    const changes = historyEntry?.changes ?? changedSubjects.map((subjectId) => {
+      const record = recordSnapshot(enrollmentFor(term, subjectId));
+      const lectureCode = after.get(subjectId) ?? null;
+      const nextRecord = lectureCode == null && record?.score == null
+        ? null : { score: record?.score ?? null, lectureCode };
+      return { subjectId, before: record, after: nextRecord };
+    });
     setFiltersDisabled(true);
     status.textContent = "講義の選択を保存中…";
     try {
       enrollments = await Api.getEnrollments();
-      const changedElsewhere = changedSubjects.some((subjectId) => {
-        const expected = enrollmentFor(term, subjectId, previousEnrollments);
-        const current = enrollmentFor(term, subjectId);
-        return (expected && !current) || (expected?.lectureCode ?? null) !== (current?.lectureCode ?? null);
-      });
-      if (changedElsewhere) {
-        history.undo.length = history.redo.length = 0;
-        restoreDrafts();
-        throw new Error("履修記録が更新されています。時間割を確認してもう一度操作してください。");
+      if (changes.some(({ subjectId, before }) => !sameRecord(before, recordSnapshot(enrollmentFor(term, subjectId))))) {
+        const error = new Error("履修記録が更新されています。時間割を確認してもう一度操作してください。");
+        error.status = 409;
+        throw error;
       }
 
-      for (const subjectId of changedSubjects) {
-        const lectureCode = after.get(subjectId) ?? null;
-        const current = enrollmentFor(term, subjectId);
-        const removePlan = removePlans || removeSubjectIds.includes(subjectId);
-        if (removePlan && lectureCode == null && current && current.score == null) {
-          await Api.deleteEnrollment(subjectId, term, { draftLectureCode: current.lectureCode ?? "" });
-          enrollments = enrollments.filter((entry) => entry !== current);
-        } else if (lectureCode !== (current?.lectureCode ?? null)) {
-          const saved = await Api.putEnrollment(subjectId, term, { score: current?.score ?? null, lectureCode });
-          enrollments = enrollments.filter((entry) => entry !== current);
-          enrollments.push(saved);
-          if (!current) createdSubjectIds.push(subjectId);
-        }
-        if (lectureCode == null) applied.delete(subjectId);
-        else applied.set(subjectId, lectureCode);
-        savedCount++;
-      }
-    } catch (error) {
-      failure = error;
-    } finally {
-      setFiltersDisabled(false);
-    }
-
-    if (savedCount) {
-      if (historySource && !failure) {
+      const saved = await Api.changeDraft(term, changes);
+      const changedIds = new Set(changes.map(({ subjectId }) => subjectId));
+      enrollments = enrollments.filter(({ subjectId, term: entryTerm }) => entryTerm !== term || !changedIds.has(subjectId));
+      enrollments.push(...saved);
+      const inverse = changes.map(({ subjectId, before, after }) => ({ subjectId, before: after, after: before }));
+      const entry = { draft: previous, changes: inverse };
+      if (historySource) {
         const target = historySource === "undo" ? "redo" : "undo";
-        const entry = history[historySource].pop();
-        history[target].push({ draft: previous, removePlans: entry.removePlans, createdSubjectIds });
+        history[historySource].pop();
+        history[target].push(entry);
       } else {
-        history.undo.push({ draft: previous, removePlans, createdSubjectIds });
+        history.undo.push(entry);
         history.redo.length = 0;
       }
-      const draft = new Map();
-      for (const id of applied.values()) placeDraft(draft, courses.get(id));
-      drafts.set(term, draft);
+      drafts.set(term, next);
       saveBrowserDrafts();
-    }
-
-    renderTerm();
-    updateSavedRequirements(enrollments);
-    refreshDraftRequirements();
-    if (failure) {
-      const prefix = savedCount ? `${savedCount}科目の変更を反映しました。残りの変更を保存できませんでした。`
-        : "講義の選択を保存できませんでした。";
-      status.textContent = `${prefix} ${failure.message}`;
+      renderTerm();
+      updateSavedRequirements(enrollments);
+    } catch (error) {
+      // 応答が途切れた場合も、実際にDBに保存された内容を読み直す。
+      try {
+        const latest = await Api.getEnrollments();
+        const recordsChanged = latest.length !== previousEnrollments.length || latest.some((record) =>
+          !sameRecord(recordSnapshot(record), recordSnapshot(enrollmentFor(record.term, record.subjectId, previousEnrollments))));
+        const historyChanged = changes.some(({ subjectId, before }) =>
+          !sameRecord(before, recordSnapshot(enrollmentFor(term, subjectId, latest))));
+        if (recordsChanged || historyChanged) {
+          history.undo.length = history.redo.length = 0;
+          enrollments = latest;
+          restoreDrafts();
+        } else {
+          enrollments = latest;
+        }
+      } catch {
+        // 再取得できないときは現在の表示を保持する。
+      }
+      renderTerm();
+      updateSavedRequirements(enrollments);
+      status.textContent = `講義の選択を保存できませんでした。${error.message}`;
+    } finally {
+      setFiltersDisabled(false);
     }
   }
 
   async function restoreHistory(from) {
     const next = historyByTerm.get(termSelect.value)[from].at(-1);
     if (next) {
-      await applyDraftChange(next.draft, {
-        historySource: from,
-        removePlans: from === "redo" && next.removePlans,
-        removeSubjectIds: next.createdSubjectIds,
-      });
+      await applyDraftChange(next.draft, { historySource: from });
     }
   }
 
@@ -352,18 +355,24 @@ if (timetable) {
     }
 
     for (const [key, cell] of cells) {
-      const course = courses.get(draftBySlot.get(key));
+      const current = draftCoursesAt(draftBySlot, key);
       const saved = savedBySlot.get(key) ?? [];
       const label = slotLabel(cell.dataset);
-      cell.disabled = !course && (saved.length > 0 || !candidatesBySlot.has(key));
-      const names = saved.map(({ course, label }) => label ? `${course.name}（${label}）` : course.name);
-      if (course && !saved.some((entry) => entry.course === course)) names.push(course.name);
+      cell.disabled = !current.length && !(candidatesBySlot.get(key) ?? []).some((candidate) =>
+        saved.every(({ course }) => !weeksOverlap(candidate, course)));
+      const names = saved.map(({ course, label }) => {
+        const detail = [course.biweekly && `隔週${course.biweekly}`, label].filter(Boolean).join("・");
+        return detail ? `${course.name}（${detail}）` : course.name;
+      });
+      for (const course of current) {
+        if (!saved.some((entry) => entry.course === course)) names.push(course.biweekly ? `${course.name}（隔週${course.biweekly}）` : course.name);
+      }
       cell.textContent = names.join("\n");
       cell.classList.toggle("enrolled", saved.length > 0);
-      cell.classList.toggle("registered", Boolean(course));
-      cell.classList.toggle("empty", !course && !saved.length);
-      const action = course ? `${course.name}の講義候補を開く` : cell.disabled ? "講義候補なし" : "講義を追加";
-      const description = saved.length ? [...names, ...(course ? [action] : [])].join("、") : action;
+      cell.classList.toggle("registered", current.length > 0);
+      cell.classList.toggle("empty", !current.length && !saved.length);
+      const action = current.length ? "講義候補を開く" : cell.disabled ? "講義候補なし" : "講義を追加";
+      const description = [...names, action].join("、");
       cell.setAttribute("aria-label", `${label} ${description}`);
     }
     status.textContent = candidatesBySlot.size || savedBySlot.size || draftBySlot.size
@@ -397,13 +406,13 @@ if (timetable) {
             credits: lecture.credits,
             terms: lecture.terms,
             isRetake: lecture.isRetake,
+            biweekly: lecture.biweekly,
             schedules,
           });
         }
       }
       draftStorageKey = timetableDraftKey(input.profile);
       restoreDrafts();
-      refreshDraftRequirements();
       const savedTerm = readPagePreference("timetable-term");
       termSelect.value = TERMS.includes(savedTerm) ? savedTerm : TERMS[0];
       renderTerm();
@@ -458,7 +467,7 @@ if (timetable) {
   });
   clearDraft.addEventListener("click", async () => {
     if (!window.confirm(`${TERM_LABEL(termSelect.value)}の下書きと、対応するリストの履修予定を取り消しますか？`)) return;
-    await applyDraftChange(new Map(), { removePlans: true });
+    await applyDraftChange(new Map());
     undoDraft.focus({ preventScroll: true });
   });
   const timetableReady = loadTimetable();
@@ -471,7 +480,6 @@ if (timetable) {
         discardUnavailableDrafts(previousEnrollments);
         restoreSavedDrafts();
         renderTerm();
-        refreshDraftRequirements();
       }
       updateSavedRequirements(enrollments);
     },
@@ -492,6 +500,12 @@ if (timetable) {
 
   function selectedSlot() {
     return { day: selectedCell.dataset.day, period: selectedCell.dataset.period };
+  }
+
+  function replacedCourses(course, key) {
+    const current = draftCoursesAt(draftBySlot, key);
+    if (current.includes(course)) return [course];
+    return current.filter((entry) => weeksOverlap(course, entry));
   }
 
   function positionPicker() {
@@ -528,13 +542,15 @@ if (timetable) {
       if (!bottomPanel.matches) getComputedStyle(picker).display;
     }
     const key = slotKey(cell.dataset);
-    const current = courses.get(draftBySlot.get(key));
+    const current = draftCoursesAt(draftBySlot, key);
     selectedCell = cell;
     cell.classList.add("selected");
     cell.setAttribute("aria-expanded", "true");
     const slot = selectedSlot();
     const candidates = [...(candidatesBySlot.get(key) ?? [])];
-    if (current && !candidates.includes(current)) candidates.unshift(current);
+    for (const course of current) {
+      if (!candidates.includes(course)) candidates.unshift(course);
+    }
     const subjects = registeredSubjects();
     const choices = choicesBySubject(draftBySlot);
     pickerTitle.textContent = `${slotLabel(slot)}の講義`;
@@ -543,13 +559,14 @@ if (timetable) {
     for (const course of candidates) {
       const item = document.createElement("li");
       const button = document.createElement("button");
-      const registered = course === current;
+      const registered = current.includes(course);
       const previousId = choices.get(course.subjectId);
       const duplicate = !previousId && subjects.has(course.subjectId);
-      const overlaps = (id) => id !== undefined && id !== current?.id && id !== previousId;
-      const conflicts = course.schedules.some((schedule) => {
+      const replaced = replacedCourses(course, key);
+      const overlaps = (other) => other.id !== previousId && !replaced.includes(other) && weeksOverlap(course, other);
+      const conflicts = replaced.length > 1 || course.schedules.some((schedule) => {
         const key = slotKey(schedule);
-        return overlaps(draftBySlot.get(key)) || (savedBySlot.get(key) ?? []).some(({ course }) => overlaps(course.id));
+        return draftCoursesAt(draftBySlot, key).some(overlaps) || (savedBySlot.get(key) ?? []).some(({ course }) => overlaps(course));
       });
       const name = document.createElement("span");
       const credits = document.createElement("span");
@@ -564,7 +581,7 @@ if (timetable) {
       const classLabel = { A: "Aクラス", B: "Bクラス", AB: "A・B共通" }[course.className];
       const eligibility = enrollmentEligibility(enrollments, course.subjectId, termSelect.value);
       const attemptLabel = eligibility === "retake" ? "再履修" : course.terms.includes(termSelect.value) ? "" : "上級年次で初履修";
-      credits.textContent = [`${course.credits}単位`, course.id, classLabel, course.teacher, attemptLabel].filter(Boolean).join("・");
+      credits.textContent = [`${course.credits}単位`, course.id, classLabel, course.biweekly && `隔週${course.biweekly}`, course.teacher, attemptLabel].filter(Boolean).join("・");
       button.append(name, credits);
 
       if (registered || button.disabled) {
@@ -589,12 +606,13 @@ if (timetable) {
     if (!button || button.disabled || !selectedCell || termSelect.disabled) return;
 
     const course = courses.get(button.dataset.courseId);
-    const currentId = draftBySlot.get(slotKey(selectedSlot()));
+    const replaced = replacedCourses(course, slotKey(selectedSlot()));
     const previousId = choicesBySubject(draftBySlot).get(course.subjectId);
-    const next = new Map([...draftBySlot].filter(([, id]) => id !== currentId && id !== previousId));
-    if (course.id !== currentId && !placeDraft(next, course)) return;
+    const removedIds = new Set([...replaced.map(({ id }) => id), previousId]);
+    const next = new Map([...draftBySlot].filter(([, id]) => !removedIds.has(id)));
+    if (!replaced.includes(course) && !placeDraft(next, course)) return;
     closePicker(true);
-    await applyDraftChange(next, { removePlans: course.id === currentId });
+    await applyDraftChange(next);
   });
 
   closeButton.addEventListener("click", () => closePicker(true));

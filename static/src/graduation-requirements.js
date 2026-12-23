@@ -1,5 +1,5 @@
 import { judgmentJson, PROGRAMS } from "../js/judge.js";
-import { COURSE_TYPES, PASS, REQS, renderGraduationCreditTotal, readPagePreference, writePagePreference } from "../js/utils.js";
+import { COURSE_TYPES, REQS, renderGraduationCreditTotal, readPagePreference, writePagePreference } from "../js/utils.js";
 
 const programSelect = document.getElementById("requirements-program");
 const profile = document.getElementById("requirements-profile");
@@ -9,17 +9,12 @@ const total = document.getElementById("requirements-total");
 const shortfalls = document.getElementById("requirements-shortfalls");
 const items = [...document.querySelectorAll(".requirements-card .credit-list .credit-item")];
 const programKeys = new Set(["◎", "※", "○"]);
-let draftEnrollments = [];
-let earnedEnrollments = [];
+let savedEnrollments = [];
 let recalculate;
 
-export function updateDraftRequirements(enrollments) {
-  draftEnrollments = enrollments;
-  recalculate?.();
-}
-
 export function updateSavedRequirements(enrollments) {
-  earnedEnrollments = enrollments.filter(({ score }) => score >= PASS);
+  // 履修リストと同じDBの履修記録を使い、開講未定の予定も集計する。
+  savedEnrollments = enrollments;
   recalculate?.();
 }
 
@@ -59,11 +54,11 @@ export async function loadRequirements(input) {
       const { id: p, name, items: rows, done } = judgment.programs.find(({ id }) => id === programSelect.value);
       renderGraduationCreditTotal(total, rows);
       profile.textContent = `${name}（${p}）／ ${COURSE_TYPES[courseType]}`;
-      const hasDraft = draftEnrollments.length > 0;
-      status.textContent = done ? (hasDraft ? "充足見込み" : "充足") : "未充足";
+      const hasPlans = judgment.summary.plannedUnits > 0;
+      status.textContent = done ? (hasPlans ? "充足見込み" : "充足") : "未充足";
       status.classList.toggle("is-complete", done);
-      note.textContent = hasDraft
-        ? `修得済み ${judgment.summary.earnedUnits} 単位 ＋ 下書き ${judgment.summary.plannedUnits} 単位の見込みです。`
+      note.textContent = hasPlans
+        ? `修得済み ${judgment.summary.earnedUnits} 単位 ＋ 履修予定 ${judgment.summary.plannedUnits} 単位の見込みです。`
         : `修得済み ${judgment.summary.earnedUnits} 単位で集計しています。`;
       shortfalls.replaceChildren();
       shortfalls.parentElement.hidden = done;
@@ -95,7 +90,7 @@ export async function loadRequirements(input) {
     }
 
     recalculate = () => {
-      judgment = judgmentJson({ subjects, enrollments: [...earnedEnrollments, ...draftEnrollments], profile: settings, rules });
+      judgment = judgmentJson({ subjects, enrollments: savedEnrollments, profile: settings, rules });
       render();
     };
     recalculate();
