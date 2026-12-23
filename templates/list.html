@@ -20,6 +20,12 @@
         <span>科目を検索</span>
         <input type="search" id="courseSearch" placeholder="例：必修 2年前期" aria-controls="sheetBody">
       </label>
+      <div class="year-filters" id="yearFilters" role="group" aria-label="標準学年で絞り込み">
+        <button type="button" data-year="" aria-pressed="true" aria-controls="sheetBody">全学年</button>
+        {% for year in range(1, 5) %}
+        <button type="button" data-year="{{ year }}" aria-pressed="false" aria-controls="sheetBody">{{ year }}年</button>
+        {% endfor %}
+      </div>
       <div class="list-history" role="group" aria-label="履修記録の変更履歴">
         <button id="listUndo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>元に戻す</button>
         <button id="listRedo" type="button" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z" disabled>やり直す</button>
@@ -27,6 +33,14 @@
     </div>
     <div class="course-list" id="sheetBody"></div>
   </main>
+
+  <dialog id="syllabusDialog" class="settings-dialog syllabus-dialog" aria-labelledby="syllabusTitle">
+    <h2 id="syllabusTitle">シラバス</h2>
+    <div id="syllabusChoices" class="syllabus-choices"></div>
+    <form method="dialog" class="settings-actions">
+      <button type="submit">閉じる</button>
+    </form>
+  </dialog>
 
   <!-- 画面の下に出す短い知らせ -->
   <div class="toast" id="toast" role="status" hidden></div>

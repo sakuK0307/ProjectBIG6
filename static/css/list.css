@@ -50,6 +50,31 @@ body { margin: 0; background: var(--bg); }
   margin-bottom: 16px;
 }
 
+.year-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.year-filters button {
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.year-filters button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--mark-dbl);
+  font-weight: 600;
+}
+
+.year-filters button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .list-history {
   display: flex;
   gap: 4px;
@@ -105,6 +130,32 @@ body { margin: 0; background: var(--bg); }
 .course.is-fail { background: #fdecea; border-color: #f1b3ab; }
 .course-main { flex: 1 1 240px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .course-main .name { font-weight: 600; font-size: 14px; }
+.course-main .syllabus-name {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--mark-dbl);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.course-main .syllabus-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.syllabus-dialog { width: min(540px, calc(100vw - 24px)); }
+.syllabus-choices { display: grid; gap: 4px; max-height: 55vh; overflow-y: auto; }
+.syllabus-choices a {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--mark-dbl);
+  background: var(--surface);
+  text-decoration: none;
+}
+.syllabus-choices a:hover, .syllabus-choices a:focus-visible { background: var(--accent-soft); }
+.syllabus-choices a small { color: var(--muted); }
+.syllabus-choices .syllabus-search { text-decoration: underline; }
 .tags { display: flex; flex-wrap: wrap; gap: 3px; }
 /* 講義選択の単位数の札（.course-option-credits）と同じ形 */
 .tag {

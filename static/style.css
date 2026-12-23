@@ -195,7 +195,35 @@ button.cell.enrolled:not(.selected) {
   overflow-wrap: anywhere;
 }
 
+#course-options li {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+#course-options .course-syllabus-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 1px solid #cdd9e8;
+  border-radius: 4px;
+  background: #fff;
+  color: #315e91;
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+#course-options .course-syllabus-link:hover,
+#course-options .course-syllabus-link:focus-visible {
+  background: #edf4ff;
+  outline: 1px solid #7198cb;
+}
+
 #course-options button {
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: start;

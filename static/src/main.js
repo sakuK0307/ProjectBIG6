@@ -3,7 +3,7 @@ import { annualGpa } from "../js/judge.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
 import {
   COURSE_TYPES, ENGLISH_GROUP_LABELS, PASS, TERMS, TERM_LABEL, enrollmentEligibility, inferPlannedLecture, lectureKey, lectureMatchesProfile, lectureSlots,
-  readPagePreference, timetableDraftKey, writePagePreference,
+  readPagePreference, syllabusUrl, timetableDraftKey, writePagePreference,
 } from "../js/utils.js";
 import { loadRequirements, updateSavedRequirements } from "./graduation-requirements.js";
 
@@ -631,6 +631,17 @@ if (timetable) {
         button.appendChild(status);
       }
       item.appendChild(button);
+      const url = syllabusUrl(course.year, course.code);
+      if (url) {
+        const link = document.createElement("a");
+        link.className = "course-syllabus-link";
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "シラバス";
+        link.setAttribute("aria-label", `${course.name}のシラバスを開く`);
+        item.appendChild(link);
+      }
       options.appendChild(item);
     }
 

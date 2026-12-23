@@ -80,6 +80,21 @@ export function writePagePreference(name, value) {
 }
 export const lectureKey = (year, code) => code == null ? null : `${year}:${code}`;
 
+export const SYLLABUS_SEARCH_URL = "https://gkmsyllabus.meijo-u.ac.jp/camweb/slbssrch.do";
+
+export function syllabusUrl(year, code) {
+  if (!Number.isInteger(year) || year < 1900 || year > 9999 || !/^\d{6}$/.test(String(code))) return null;
+  // 公開シラバスの詳細ページで使われるパラメータ。前期・後期とも同じ指定で参照できる。
+  const url = new URL("slbssbdr.do", SYLLABUS_SEARCH_URL);
+  url.search = new URLSearchParams({
+    "value(crclumcd)": "",
+    "value(kougicd)": String(code),
+    "value(risyunen)": String(year),
+    "value(semekikn)": "1",
+  }).toString();
+  return url.href;
+}
+
 export const ENGLISH_GROUP_LABELS = ["", "①", "②", "③", "④"];
 
 export function lectureMatchesProfile(lecture, profile) {
