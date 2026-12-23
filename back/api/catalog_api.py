@@ -128,6 +128,7 @@ def get_lectures():
             "weekday": None,
             "periods": [],
             "className": lecture.class_name,
+            "englishGroup": lecture.english_group,
             "room": lecture.room,
             "teacher": lecture.teacher,
             "biweekly": lecture.biweekly,

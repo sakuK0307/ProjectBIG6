@@ -1,7 +1,7 @@
 """db初期化など"""
 
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import event
+from sqlalchemy import event, inspect, text
 
 db = SQLAlchemy()
 
@@ -25,5 +25,13 @@ def init_db(app):
         if db.engine.dialect.name == "sqlite":
             event.listen(db.engine, "connect", enable_sqlite_foreign_keys)
         db.create_all()
+        # 既存のSQLite DBにも英語の班設定を追加する。
+        if db.engine.dialect.name == "sqlite":
+            with db.engine.begin() as connection:
+                connection.execute(text("BEGIN IMMEDIATE"))
+                for table in ("lectures", "profile"):
+                    columns = {column["name"] for column in inspect(connection).get_columns(table)}
+                    if "english_group" not in columns:
+                        connection.execute(text(f"ALTER TABLE {table} ADD COLUMN english_group INTEGER CHECK (english_group BETWEEN 1 AND 4)"))
 
     app.cli.add_command(init_db_command)

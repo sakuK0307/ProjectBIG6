@@ -42,6 +42,7 @@ def get_profile():
         entrance=profile.entrance,
         courseType=profile.course_type,
         className=profile.class_name,
+        englishGroup=profile.english_group,
     )
     response.cache_control.no_store = True
     return response
@@ -61,10 +62,15 @@ def put_profile():
     if "className" not in body or body["className"] not in ("A", "B", None):
         return jsonify(error="className は A、B、null のいずれかを指定してください"), 400
 
+    english_group = body.get("englishGroup", current_profile().english_group)
+    if english_group is not None and (type(english_group) is not int or not 1 <= english_group <= 4):
+        return jsonify(error="英語クラスは①〜④または未定を指定してください"), 400
+
     values = {
         "entrance": entrance,
         "course_type": body["courseType"],
         "class_name": body["className"],
+        "english_group": english_group,
     }
     # plan_until 列は画面で使わないが NOT NULL なので、初めて作るときだけ初期値を入れる
     statement = insert(Profile).values(id=PROFILE_ID, plan_until="3前", **values)
@@ -75,4 +81,5 @@ def put_profile():
         entrance=entrance,
         courseType=body["courseType"],
         className=body["className"],
+        englishGroup=english_group,
     )

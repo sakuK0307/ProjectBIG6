@@ -1,12 +1,12 @@
 // 履修リスト画面の動き（一覧の表示と入力・再履修）。
 // 履修は「科目×学期」の 1 回ずつ読み書きする（docs/作る予定のAPI.md）。
-// 新しく入れる回は開講未定。既知の開講情報と時間割の下書きは表示だけ行う。
+// 学期・クラスから講義が一つに決まる場合は自動的に紐づける。
 // 並び：道具 → はじめに → 一覧の部品 → 描く → 操作 → PDF → 最初に描く
 
 import { Api } from "./api.js";
 import { setupPdfImport } from "./pdf-import-ui.js";
 import {
-  cleanScore, enrollmentEligibility, esc, lectureKey, lectureSlots, PASS, TERM_LABEL, TERMS, termIndex, timetableDraftKey,
+  cleanScore, ENGLISH_GROUP_LABELS, enrollmentEligibility, esc, inferPlannedLecture, lectureKey, lectureSlots, PASS, TERM_LABEL, TERMS, termIndex, timetableDraftKey,
 } from "./utils.js";
 
 // ==== このページだけの道具 ====
@@ -67,8 +67,12 @@ try {
 const byId = new Map(state.subjects.map((c) => [c.id, c]));
 const lecturesByCode = new Map();
 const draftsBySubject = new Map();
+let timetableProfile;
+let lectureCatalog = [];
 
 function showTimetableInfo(profile, lectures) {
+  timetableProfile = profile;
+  lectureCatalog = lectures;
   for (const lecture of lectures) lecturesByCode.set(lectureKey(lecture.year, lecture.code), lecture);
   let saved;
   try {
@@ -112,14 +116,18 @@ function tagsHtml(c) {
 
 function lectureDetails(lecture) {
   const slots = lectureSlots(lecture).map(({ day, period }) => `${day}曜${period}限`).join("・");
-  return [`${lecture.year}年度`, slots, lecture.biweekly && `隔週${lecture.biweekly}`, lecture.className && `${lecture.className}クラス`, lecture.teacher].filter(Boolean).join(" ／ ");
+  return [`${lecture.year}年度`, slots, lecture.biweekly && `隔週${lecture.biweekly}`, lecture.className && `${lecture.className}クラス`, lecture.englishGroup && `英語${ENGLISH_GROUP_LABELS[lecture.englishGroup]}`, lecture.teacher].filter(Boolean).join(" ／ ");
 }
 
 function timetableTags(c, attempts) {
-  const saved = attempts.flatMap(({ lectureCode, lectureYear, noticeSchedule, term }) => {
+  const saved = attempts.flatMap(({ lectureCode, lectureYear, noticeSchedule, term, score }) => {
     if (noticeSchedule) return [`${TERM_LABEL(term)}：${lectureDetails(noticeSchedule)} ／ 通知書`];
     const lecture = lecturesByCode.get(lectureKey(lectureYear, lectureCode));
-    if (lecture?.subjectId !== c.id) return [];
+    if (lecture?.subjectId !== c.id) {
+      if (score != null || lectureCode || !timetableProfile) return [];
+      const inferred = inferPlannedLecture(lectureCatalog, timetableProfile, state.enrollments, c.id, term);
+      return inferred?.slots.length ? [`${TERM_LABEL(term)}：${lectureDetails(inferred)} ／ 講義候補`] : [];
+    }
     const details = lectureDetails(lecture);
     return details ? [`${TERM_LABEL(term)}：${details}`] : [];
   });
@@ -258,7 +266,7 @@ function updateHistoryButtons() {
   redoButton.disabled = saving || !redoStack.length;
 }
 
-async function apply(id, before, after, onSuccess) {
+async function apply(id, before, after, onSuccess, infer = false) {
   if (saving) {
     updateRow(id);
     return false;
@@ -277,16 +285,34 @@ async function apply(id, before, after, onSuccess) {
     }
 
     let updated;
-    if (before && after && before.term !== after.term) {
-      updated = await Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null });
-    } else if (after) {
-      updated = await Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null });
+    if (after) {
+      let automatic = false;
+      if (infer && after.score == null && !after.lectureCode && !after.noticeSchedule) {
+        const context = await timetableInfo;
+        const candidate = context && inferPlannedLecture(context[1], context[0], state.enrollments, id, after.term)?.lecture;
+        if (candidate) {
+          after = { ...after, lectureCode: candidate.code, lectureYear: candidate.year };
+          automatic = true;
+        }
+      }
+      const save = () => before && before.term !== after.term
+        ? Api.moveEnrollment(id, before.term, { to: after.term, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null })
+        : Api.putEnrollment(id, after.term, { score: after.score, lectureCode: after.lectureCode, lectureYear: after.lectureYear, noticeSchedule: after.noticeSchedule ?? null });
+      try {
+        updated = await save();
+      } catch (error) {
+        // 自動選択が他の授業と重なる場合も、履修リストの予定は保持する。
+        if (!automatic || error.status !== 409) throw error;
+        after = { ...after, lectureCode: null, lectureYear: null };
+        updated = await save();
+        showToast(`履修予定を追加しました。${error.message}`);
+      }
     } else {
       await Api.deleteEnrollment(id, before.term);
     }
     state.enrollments = state.enrollments.filter((entry) => entry.subjectId !== id || entry.term !== before?.term);
     if (updated) state.enrollments.push(updated);
-    onSuccess();
+    onSuccess(updated ?? null);
     enrollmentsChanged();
     return true;
   } catch (e) {
@@ -299,15 +325,15 @@ async function apply(id, before, after, onSuccess) {
   }
 }
 
-function editRecord(id, before, after) {
-  return apply(id, before, after, () => {
-    undoStack.push({ id, before, after });
+function editRecord(id, before, after, infer = false) {
+  return apply(id, before, after, (saved) => {
+    undoStack.push({ id, before, after: saved });
     redoStack.length = 0;
-  });
+  }, infer);
 }
 
 function addPlanned(id, term) {
-  return editRecord(id, null, { term, score: null, lectureCode: null, lectureYear: null });
+  return editRecord(id, null, { term, score: null, lectureCode: null, lectureYear: null }, true);
 }
 
 function replay(from, to, reverse) {
@@ -350,7 +376,7 @@ list.addEventListener("change", (e) => {
       // 「未登録」に戻した：その回を消す
       if (a) editRecord(id, a, null);
     } else if (!a) {
-      // 新しく予定を入れた：講義はまだ決めない（時間割の「クラス未定」で選んでもらう）
+      // 新しい履修予定は、クラス・学期から講義を絞り込む。
       addPlanned(id, term);
     } else if (a.score != null && a.score < PASS && termIndex(term) > termIndex(a.term)) {
       e.target.value = a.term;
@@ -363,7 +389,7 @@ list.addEventListener("change", (e) => {
     } else {
       // 学期を変えた：前の学期の講義は新しい学期では使えないので、講義は決まっていない状態に戻す
       // （移す先にもう同じ科目の回があれば 409）
-      editRecord(id, a, { ...a, term, lectureCode: null, lectureYear: null, noticeSchedule: null });
+      editRecord(id, a, { ...a, term, lectureCode: null, lectureYear: null, noticeSchedule: null }, a.score == null);
     }
   } else if (e.target.classList.contains("score")) {
     if (!a) return;

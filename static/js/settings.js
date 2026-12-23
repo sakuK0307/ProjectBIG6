@@ -29,7 +29,7 @@ function showError(text) {
 function showChip(p) {
   if (!chip) return;
   chip.textContent = p
-    ? `${p.entrance}年度・${SHORT_COURSE[p.courseType] ?? p.courseType}${p.className ? `・${p.className}` : ""}`
+    ? `${p.entrance}年度・${SHORT_COURSE[p.courseType] ?? p.courseType}${p.className ? `・${p.className}` : ""}${p.englishGroup ? `・英${p.englishGroup}` : ""}`
     : "設定を読み込めません";
 }
 
@@ -55,6 +55,7 @@ button?.addEventListener("click", async () => {
     form.entrance.value = String(profile.entrance);
     form.courseType.value = profile.courseType;
     form.className.value = profile.className ?? "";
+    form.englishGroup.value = profile.englishGroup == null ? "" : String(profile.englishGroup);
   }
   save.disabled = clear.disabled = !profile;
   dialog.showModal();
@@ -86,8 +87,9 @@ form?.addEventListener("submit", async (event) => {
     entrance: Number(form.entrance.value),
     courseType: form.courseType.value,
     className: form.className.value || null,
+    englishGroup: form.englishGroup.value ? Number(form.englishGroup.value) : null,
   };
-  if (["entrance", "courseType", "className"].every((key) => next[key] === profile[key])) {
+  if (["entrance", "courseType", "className", "englishGroup"].every((key) => next[key] === profile[key])) {
     dialog.close();
     return;
   }

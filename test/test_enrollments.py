@@ -317,6 +317,20 @@ class EnrollmentApiTest(unittest.TestCase):
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertEqual(self.client.get("/api/enrollments").json, [])
 
+    def test_english_group_is_saved_and_available_in_catalog(self):
+        profile = self.client.get("/api/profile").json
+        self.assertIsNone(profile["englishGroup"])
+        response = self.client.put("/api/profile", json={**profile, "className": "A", "englishGroup": 3})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/api/profile").json["englishGroup"], 3)
+        self.assertEqual(self.client.put("/api/profile", json={**profile, "englishGroup": 5}).status_code, 400)
+        self.assertEqual(self.client.put("/api/profile", json={key: value for key, value in response.json.items() if key != "englishGroup"}).json["englishGroup"], 3)
+        lectures = {row["code"]: row for row in self.client.get("/api/lectures").json}
+        self.assertEqual(lectures["641103"]["englishGroup"], 3)
+        self.assertEqual(lectures["641107"]["englishGroup"], 3)
+        self.assertIsNone(lectures["641191"]["englishGroup"])
+        self.assertIsNone(lectures["643101"]["englishGroup"])
+
     def test_concurrent_conflicting_registrations(self):
         with TemporaryDirectory() as directory:
             app = Flask(__name__)

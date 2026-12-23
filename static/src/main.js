@@ -2,7 +2,7 @@ import { Api, getJudgmentInput } from "../js/api.js";
 import { annualGpa } from "../js/judge.js";
 import { setupPdfImport } from "../js/pdf-import-ui.js";
 import {
-  COURSE_TYPES, PASS, TERMS, TERM_LABEL, enrollmentEligibility, lectureKey, lectureSlots,
+  COURSE_TYPES, ENGLISH_GROUP_LABELS, PASS, TERMS, TERM_LABEL, enrollmentEligibility, inferPlannedLecture, lectureKey, lectureMatchesProfile, lectureSlots,
   readPagePreference, timetableDraftKey, writePagePreference,
 } from "../js/utils.js";
 import { loadRequirements, updateSavedRequirements } from "./graduation-requirements.js";
@@ -35,6 +35,7 @@ if (timetable) {
   const annualCredits = document.getElementById("draft-annual-credits");
   const courses = new Map();
   const catalogYears = new Set();
+  let lectureCatalog = [];
   const candidatesBySlot = new Map();
   const savedBySlot = new Map();
   const drafts = new Map(TERMS.map((term) => [term, new Map()]));
@@ -353,23 +354,31 @@ if (timetable) {
     for (const entry of enrollments) {
       if (entry.term !== term) continue;
       const notice = entry.noticeSchedule;
-      const course = notice ? {
+      let course = notice ? {
         id: `notice:${entry.subjectId}:${term}`, subjectId: entry.subjectId,
         name: subjectsById.get(entry.subjectId)?.name ?? notice.code, year: notice.year,
         schedules: notice.slots.filter((slot) => cells.has(slotKey(slot))),
       } : courses.get(lectureKey(entry.lectureYear, entry.lectureCode));
+      if (!course && !notice && entry.lectureCode == null && entry.score == null) {
+        const inferred = inferPlannedLecture(lectureCatalog, profile, enrollments, entry.subjectId, term);
+        if (inferred?.slots.length) {
+          course = { id: `inferred:${entry.subjectId}:${term}`, subjectId: entry.subjectId,
+            name: subjectsById.get(entry.subjectId)?.name ?? "", year: inferred.year,
+            schedules: inferred.slots.filter((slot) => cells.has(slotKey(slot))), biweekly: inferred.biweekly, inferred: true };
+        }
+      }
       if (!course || course.subjectId !== entry.subjectId) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
         if (!savedBySlot.has(key)) savedBySlot.set(key, []);
-        savedBySlot.get(key).push({ course, label: enrollmentLabels[entry.status] });
+        savedBySlot.get(key).push({ course, label: course.inferred ? "履修予定・講義候補" : enrollmentLabels[entry.status] });
       }
     }
 
     const catalogYear = catalogYearFor(term);
     for (const course of courses.values()) {
       if (course.year !== catalogYear || !canDraft(course, term)) continue;
-      if (className && course.className && !course.className.includes(className)) continue;
+      if (!lectureMatchesProfile(course, profile)) continue;
       for (const schedule of course.schedules) {
         const key = slotKey(schedule);
         if (!candidatesBySlot.has(key)) candidatesBySlot.set(key, []);
@@ -382,7 +391,7 @@ if (timetable) {
       const saved = savedBySlot.get(key) ?? [];
       const label = slotLabel(cell.dataset);
       cell.disabled = !current.length && !(candidatesBySlot.get(key) ?? []).some((candidate) =>
-        saved.every(({ course }) => !weeksOverlap(candidate, course)));
+        saved.every(({ course }) => !weeksOverlap(candidate, course) || (course.inferred && course.subjectId === candidate.subjectId)));
       const names = saved.map(({ course, label }) => {
         const detail = [course.year !== academicYear(term) && `${course.year}年度`, course.biweekly && `隔週${course.biweekly}`, label].filter(Boolean).join("・");
         return detail ? `${course.name}（${detail}）` : course.name;
@@ -419,6 +428,7 @@ if (timetable) {
       creditsBySubject = new Map(input.subjects.map(({ id, credits }) => [id, credits]));
       subjectsById = new Map(input.subjects.map((subject) => [subject.id, subject]));
       rules = input.rules;
+      lectureCatalog = lectures;
       for (const lecture of lectures) {
         catalogYears.add(lecture.year);
         const schedules = lectureSlots(lecture).filter((slot) => cells.has(slotKey(slot)));
@@ -431,6 +441,7 @@ if (timetable) {
             name: lecture.subjectName,
             subjectId: lecture.subjectId,
             className: lecture.className,
+            englishGroup: lecture.englishGroup,
             teacher: lecture.teacher,
             credits: lecture.credits,
             terms: lecture.terms,
@@ -590,9 +601,9 @@ if (timetable) {
       const button = document.createElement("button");
       const registered = current.includes(course);
       const previousId = choices.get(course.subjectId);
-      const duplicate = !previousId && subjects.has(course.subjectId);
+      const duplicate = subjects.has(course.subjectId) && !current.some((entry) => entry.subjectId === course.subjectId);
       const replaced = replacedCourses(course, key);
-      const overlaps = (other) => other.id !== previousId && !replaced.includes(other) && weeksOverlap(course, other);
+      const overlaps = (other) => other.id !== previousId && !replaced.includes(other) && !(other.inferred && other.subjectId === course.subjectId) && weeksOverlap(course, other);
       const conflicts = replaced.length > 1 || course.schedules.some((schedule) => {
         const key = slotKey(schedule);
         return draftCoursesAt(draftBySlot, key).some(overlaps) || (savedBySlot.get(key) ?? []).some(({ course }) => overlaps(course));
@@ -610,7 +621,7 @@ if (timetable) {
       const classLabel = { A: "Aクラス", B: "Bクラス", AB: "A・B共通" }[course.className];
       const eligibility = enrollmentEligibility(enrollments, course.subjectId, termSelect.value);
       const attemptLabel = eligibility === "retake" ? "再履修" : course.terms.includes(termSelect.value) ? "" : "上級年次で初履修";
-      credits.textContent = [`${course.credits}単位`, `${course.year}年度`, course.code, classLabel, course.biweekly && `隔週${course.biweekly}`, course.teacher, attemptLabel].filter(Boolean).join("・");
+      credits.textContent = [`${course.credits}単位`, `${course.year}年度`, course.code, classLabel, course.englishGroup && `英語${ENGLISH_GROUP_LABELS[course.englishGroup]}`, course.biweekly && `隔週${course.biweekly}`, course.teacher, attemptLabel].filter(Boolean).join("・");
       button.append(name, credits);
 
       if (registered || button.disabled) {

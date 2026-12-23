@@ -95,12 +95,16 @@ def catalog_rows(courses, year):
 
         for offer in course["offers"]:
             code = offer["code"]
+            english_group = None
+            if name.startswith("英語コミュニケーション"):
+                english_group = next((i for i, marker in enumerate("①②③④", 1) if marker in offer.get("label", "")), None)
             lecture = {
                 "year": year,
                 "code": code,
                 "grade": int(term[0]),
                 "semester": offer["sem"],
                 "class_name": offer["cls"],
+                "english_group": english_group,
                 "biweekly": offer["biweekly"],
                 "room": offer["room"],
                 "teacher": offer["teacher"],
